@@ -1,0 +1,214 @@
+{
+  "manifestVersion": 2,
+  "id": "tint",
+  "name": "Tint",
+  "version": "0.1.0",
+  "description": "Gives each Orca workspace its own color.",
+  "license": "MIT",
+  "repository": "https://github.com/anindosarker/Tint",
+  "icon": "assets/icon.png",
+  "cover": {
+    "path": "assets/cover.png",
+    "alt": "Three Orca windows, each framed in its own Tint color: Forest, Crimson and Indigo."
+  },
+  "screenshots": [
+    {
+      "path": "assets/screenshots/windows.png",
+      "alt": "An Orca window tinted Catppuccin Mauve, with the Tint panel open in the right sidebar.",
+      "caption": "Each workspace gets its own frame color; the Tint panel picks it.",
+      "theme": "dark"
+    },
+    {
+      "path": "assets/screenshots/panel-store.png",
+      "alt": "The Tint panel beside an Orca window in the color it applies.",
+      "caption": "Favorites, a custom hex color and 60 library colors.",
+      "theme": "dark"
+    }
+  ],
+  "engines": {
+    "orca": ">=1.4.274"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "appearance:write"
+    },
+    {
+      "kind": "workspace:write"
+    }
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "tint.favorite.1",
+        "title": "Tint: Apply favorite 1",
+        "when": "workspace"
+      },
+      {
+        "id": "tint.favorite.2",
+        "title": "Tint: Apply favorite 2",
+        "when": "workspace"
+      },
+      {
+        "id": "tint.favorite.3",
+        "title": "Tint: Apply favorite 3",
+        "when": "workspace"
+      },
+      {
+        "id": "tint.favorite.4",
+        "title": "Tint: Apply favorite 4",
+        "when": "workspace"
+      },
+      {
+        "id": "tint.favorite.5",
+        "title": "Tint: Apply favorite 5",
+        "when": "workspace"
+      },
+      {
+        "id": "tint.favorite.6",
+        "title": "Tint: Apply favorite 6",
+        "when": "workspace"
+      },
+      {
+        "id": "tint.favorite.7",
+        "title": "Tint: Apply favorite 7",
+        "when": "workspace"
+      },
+      {
+        "id": "tint.favorite.8",
+        "title": "Tint: Apply favorite 8",
+        "when": "workspace"
+      },
+      {
+        "id": "tint.random",
+        "title": "Tint: Random color",
+        "when": "workspace"
+      },
+      {
+        "id": "tint.randomFavorite",
+        "title": "Tint: Random favorite",
+        "when": "workspace"
+      },
+      {
+        "id": "tint.saveFavorite",
+        "title": "Tint: Save current color as favorite",
+        "when": "workspace"
+      },
+      {
+        "id": "tint.darken",
+        "title": "Tint: Darken color",
+        "when": "workspace"
+      },
+      {
+        "id": "tint.lighten",
+        "title": "Tint: Lighten color",
+        "when": "workspace"
+      },
+      {
+        "id": "tint.copy",
+        "title": "Tint: Copy current color",
+        "when": "workspace"
+      },
+      {
+        "id": "tint.clear",
+        "title": "Tint: Clear workspace color",
+        "when": "workspace"
+      },
+      {
+        "id": "tint.clearAll",
+        "title": "Tint: Clear all workspace colors",
+        "when": "workspace"
+      },
+      {
+        "id": "tint.showPanel",
+        "title": "Tint: Show color panel",
+        "when": "workspace"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "tint.favorite.1",
+        "key": "Mod+Alt+1",
+        "when": "workspace"
+      },
+      {
+        "command": "tint.favorite.2",
+        "key": "Mod+Alt+2",
+        "when": "workspace"
+      },
+      {
+        "command": "tint.favorite.3",
+        "key": "Mod+Alt+3",
+        "when": "workspace"
+      },
+      {
+        "command": "tint.favorite.4",
+        "key": "Mod+Alt+4",
+        "when": "workspace"
+      },
+      {
+        "command": "tint.favorite.5",
+        "key": "Mod+Alt+5",
+        "when": "workspace"
+      },
+      {
+        "command": "tint.favorite.6",
+        "key": "Mod+Alt+6",
+        "when": "workspace"
+      },
+      {
+        "command": "tint.favorite.7",
+        "key": "Mod+Alt+7",
+        "when": "workspace"
+      },
+      {
+        "command": "tint.favorite.8",
+        "key": "Mod+Alt+8",
+        "when": "workspace"
+      },
+      {
+        "command": "tint.random",
+        "key": "Cmd+Ctrl+Shift+K",
+        "when": "workspace"
+      },
+      {
+        "command": "tint.clear",
+        "key": "Mod+Alt+0",
+        "when": "workspace"
+      }
+    ],
+    "events": [
+      {
+        "on": "workspace.changed"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "color",
+        "text": "● Tint",
+        "tooltip": "Tint: no color. Click to open the Tint panel.",
+        "command": "tint.showPanel"
+      }
+    ],
+    "panels": [
+      {
+        "id": "tint",
+        "title": "Tint",
+        "icon": {
+          "path": "M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z M13.5 6.5h.01 M17.5 10.5h.01 M8.5 7.5h.01 M6.5 12.5h.01",
+          "mode": "stroke"
+        },
+        "entry": "src/panel.ts",
+        "ui": "html"
+      }
+    ]
+  }
+}

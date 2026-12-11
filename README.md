@@ -1,0 +1,124 @@
+# Tint for Orca
+
+![Tint: each Orca workspace gets its own color](assets/cover.png)
+
+Tint gives each Orca workspace its own color. You see at a glance which workspace is open.
+
+The idea comes from the Peacock extension for VS Code.
+
+![Switching workspaces changes the window color](assets/demo.gif)
+
+## What it does
+
+- It saves one color for each workspace. The color stays after Orca starts again.
+- When you switch to a workspace, Tint colors the top bar (tab bar), the dividers at the window edge and the card of the active workspace in the sidebar. The left sidebar, the left top row, the status bar and the gutter around the center pane get a dark shade of the color. The status bar shows the color name (the favorite, preset or library name, else the hex value), for example `● Indigo`. A workspace with no color shows `● Tint`. Click the item to open the right sidebar, and click it again to close it.
+- A workspace with no color shows the plain Tint dark theme.
+
+## Favorites
+
+Tint has 8 favorite slots. Each slot holds a name and a color, or is empty. On first start the slots hold the 8 preset colors:
+
+| Slot | Name | Color |
+| --- | --- | --- |
+| 1 | Indigo | `#320d9e` |
+| 2 | Ocean | `#1a6e9c` |
+| 3 | Forest | `#2b6a3a` |
+| 4 | Plum | `#7b2fa8` |
+| 5 | Rust | `#a3431b` |
+| 6 | Crimson | `#9b1c31` |
+| 7 | Teal | `#0b6e6e` |
+| 8 | Gold | `#8a6d0b` |
+
+You edit, empty and reset the slots in the Tint panel, and you save the present color into a slot with `Tint: Save current color as favorite`.
+
+## Color library
+
+Tint has a library of 60 named colors from popular palettes: Catppuccin, Gruvbox, Nord, Dracula, Tokyo Night, Rosé Pine, Solarized, One Dark, Everforest and Kanagawa, 6 colors each, for example `Catppuccin Mauve`. Each color has two values from the palette's official source: the **accent**, the color of the palette's dark theme (Catppuccin Mocha Mauve `#cba6f7`), and the **deep** color, the same accent of the palette's light theme (Catppuccin Latte Mauve `#8839ef`; Gruvbox light, Tokyo Night Day, Rosé Pine Dawn, One Light, Everforest light and Kanagawa Lotus). Solarized has one set of accents, so its deep color is the accent. Nord and Dracula have no light theme, so Tint computes their deep color from the accent.
+
+`Tint: Random color` picks a library color. An accent is made for text on a dark background and is too bright as a full tab bar, so Tint colors the window with the deep color, kept in a lightness band that suits Orca dark: in OKLCH, a color lighter than L 0.55 gets L 0.55 and a color darker than L 0.30 gets L 0.30, with the same hue (the chroma goes down only where sRGB needs it). For example Catppuccin Mauve applies `#8737ed` (Latte `#8839ef` at L 0.55). If Orca would still drop the tab colors, Tint makes the color a little darker until Orca keeps them; no library color needs this today. The status bar shows the library name, for example `● Catppuccin Mauve`. The library name also names a color typed with its accent or deep value.
+
+Favorites, custom hex values and the results of Darken and Lighten are applied as they are, with no band.
+
+## Commands and shortcuts
+
+Each command works in the active workspace. Type `Tint:` in the command palette to see them all. `Mod` is Cmd on macOS and Ctrl on other systems.
+
+| Command | Shortcut | Does |
+| --- | --- | --- |
+| `Tint: Apply favorite 1` | `Mod+Alt+1` | sets the color of favorite 1; an empty slot changes nothing and says `Tint: favorite 1 is empty.` |
+| `Tint: Apply favorite 2` | `Mod+Alt+2` | the same for favorite 2 |
+| `Tint: Apply favorite 3` | `Mod+Alt+3` | the same for favorite 3 |
+| `Tint: Apply favorite 4` | `Mod+Alt+4` | the same for favorite 4 |
+| `Tint: Apply favorite 5` | `Mod+Alt+5` | the same for favorite 5 |
+| `Tint: Apply favorite 6` | `Mod+Alt+6` | the same for favorite 6 |
+| `Tint: Apply favorite 7` | `Mod+Alt+7` | the same for favorite 7 |
+| `Tint: Apply favorite 8` | `Mod+Alt+8` | the same for favorite 8 |
+| `Tint: Random color` | `Cmd+Ctrl+Shift+K` (macOS) | sets a random color of the color library, not the color the workspace has now |
+| `Tint: Random favorite` | none | sets a random filled favorite that is not the color the workspace has now |
+| `Tint: Save current color as favorite` | none | saves the color into the first empty slot, else into slot 8; the name is the preset name, the library name (`Dracula Purple`) or the hex value |
+| `Tint: Darken color` | none | makes the color 10% darker (10 points of HSL lightness) |
+| `Tint: Lighten color` | none | makes the color 10% lighter (10 points of HSL lightness) |
+| `Tint: Copy current color` | none | shows the hex value of the color in the command result; Orca gives plugins no clipboard call, so copy it from there |
+| `Tint: Clear workspace color` | `Mod+Alt+0` | removes the color; the workspace shows the plain base theme |
+| `Tint: Clear all workspace colors` | none | removes the colors of every workspace |
+| `Tint: Show color panel` | none | opens the right sidebar, or closes it when it is open; a click on the status bar item runs this command |
+
+## The Tint panel
+
+Click the Tint item in the status bar (`● Indigo` or `● Tint`), or run `Tint: Show color panel`. This opens the right sidebar. A second click closes it again.
+
+The first time, select the panel **Tint** in the right sidebar (the palette icon in its activity bar). Orca remembers the panel that the right sidebar showed last, so the next clicks open the Tint panel directly. Orca has no call that opens one plugin panel, so if you select another panel in the right sidebar, the next click opens that panel: select **Tint** again.
+
+![The Tint panel in the right sidebar](assets/screenshots/windows.png)
+
+The panel shows each color as a color. One click applies a color. From top to bottom:
+
+- **Workspace and color.** The name of the active workspace, and a wide swatch in the workspace color with the color name and the hex value on it; for a library color it also shows the accent in smaller text, for example `#8737ed accent #cba6f7`. A workspace with no color shows `No color` and `Pick a swatch or press Random.`
+- **Action row.** **Random** sets a random library color, as `Tint: Random color` does. The 4 icon buttons: **Darken** (moon) and **Lighten** (sun) move the color 10 points of lightness, as `Tint: Darken color` and `Tint: Lighten color` do; **Copy hex** copies the hex value to the clipboard and shows `Copied #1a6e9c` for 2 seconds; **Clear** (eraser) removes the color. The 4 icon buttons are disabled when the workspace has no color.
+- **Favorites.** The 8 favorite slots as color tiles in 4 columns, with the slot number (the number of the shortcut `Mod+Alt+1` to `Mod+Alt+8`) and the name below each tile. A click sets that color. A ring marks the tile of the workspace color. An empty slot is a dashed `+` tile: a click saves the workspace color into that slot.
+- **Custom color.** The square picker button opens the system color picker; the color you pick is applied when the picker closes. Or type a hex value in the field (`#rgb` or `#rrggbb`, with or without `#`, any case): the picker button shows it while you type, and Enter or **Apply** sets it. The panel marks a value that is not a hex color with `Not a hex color. Use #rgb or #rrggbb.` and changes nothing.
+- **Library.** The 60 library colors as round swatches, one row for each palette. Point at a swatch (or focus it) to see its name and hex value in the Library header. Each swatch shows the color the window gets (the deep color in the band, see Color library above) with a thin ring in the palette's accent. A click sets that color. A ring marks the swatch of the workspace color.
+
+**Edit mode.** Click **Edit** in the Favorites header to change the slots; the button then says **Done**.
+
+- A click on a tile opens a form below the tiles for that slot, with **Name** and **Hex** (and a picker button). **Use current color** fills in the workspace color, **Save** (or Enter) saves the slot, **Cancel** (or Escape) closes the form. The form of an empty slot starts from the workspace color.
+- The `×` button on a tile empties the slot (Delete or Backspace on a focused tile does the same).
+- **Reset favorites** asks `Put the 8 presets back?`; **Reset** puts the 8 preset colors back into the 8 slots.
+- **Done** closes the form and ends Edit mode.
+
+**Keyboard.** Tab goes through the action row, **Edit**, the favorites, the custom color row and the library. The favorites and the library are each one Tab stop: the arrow keys move between the swatches, Home and End go to the ends of a row, and Enter or Space applies the color.
+
+The panel changes the colors and the favorites through the plugin's worker, the same way as the commands, so the panel and the commands always show the same state. With no active workspace the panel shows `No workspace is active.` and its controls are disabled. The panel uses the colors of your Orca theme for its own surfaces and text.
+
+## Important: Tint replaces your theme
+
+Tint applies its own dark theme as the app theme, the editor theme and the terminal theme. It replaces the theme you selected in Orca, and it does not put your theme back. To get your theme back, disable Tint and select your theme again in Settings.
+
+Tint supports a dark base theme only. The terminal colors do not change with the workspace color.
+
+## Install
+
+In Orca, open Settings > Plugins, find **Tint** in the Orca Community Plugins catalog and install it. Or run this command in a terminal:
+
+```sh
+orca plugin install anindosarker/Tint
+```
+
+Orca then asks you to approve the access the plugin needs: read your workspaces (`workspace:read`), run Orca's built-in command that opens the right sidebar (`workspace:write`), keep its own storage (`storage:own`) and publish app, editor and terminal colors (`appearance:write`). Approve it to start the plugin.
+
+## Develop
+
+Load your copy of the repository in development mode:
+
+```sh
+orca plugin dev load <path of the repository>
+orca plugin types .        # writes the typings to .orca/types/
+orca plugin validate . --json
+orca plugin test . --json
+orca plugin check . --json
+npx tsc -p .
+```
+
+## License
+
+MIT, see [LICENSE](LICENSE).

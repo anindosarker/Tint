@@ -1,0 +1,515 @@
+// Node tests of the Tint panel view: the markup for each state and what each press does.
+import { assert, test } from 'orca/testing'
+import { DEFAULT_FAVORITES, frameColor, type FavoriteSlot } from './colors'
+import { PALETTES, windowLibrary } from './palettes'
+import {
+  CSS,
+  INITIAL,
+  INVALID_HEX,
+  answered,
+  customPickerValue,
+  escapeHtml,
+  failed,
+  markup,
+  navTarget,
+  press,
+  withTint,
+  type Action,
+  type ViewState
+} from './panel-view'
+import type { TintState } from './protocol'
+
+const OCEAN: TintState = {
+  workspaceId: 'ws-a',
+  workspaceName: 'orca-plugin-root',
+  color: '#1a6e9c',
+  colorName: 'Ocean',
+  favorites: DEFAULT_FAVORITES
+}
+const NO_COLOR: TintState = { ...OCEAN, color: null, colorName: null }
+const NO_WORKSPACE: TintState = { workspaceId: null, workspaceName: null, color: null, colorName: null, favorites: DEFAULT_FAVORITES }
+
+const view = (tint: TintState | null, more: Partial<ViewState> = {}): ViewState => ({ ...INITIAL, tint, ...more })
+
+/** The opening tags of every `<button>` in `html`. */
+const buttons = (html: string): string[] => html.match(/<button\b[^>]*>/g) ?? []
+/** The opening tags of every control: buttons and inputs. */
+const controls = (html: string): string[] => html.match(/<(?:button|input)\b[^>]*>/g) ?? []
+const labelOf = (tag: string): string | undefined => /aria-label="([^"]*)"/.exec(tag)?.[1]
+const withLabel = (html: string, label: string): string => {
+  const tag = controls(html).find((item) => labelOf(item) === label || item.includes(`data-key="${label}"`))
+  assert.ok(tag, `a control ${label}`)
+  return tag
+}
+/** `pattern` finds nothing in `text`. */
+const noMatch = (text: string, pattern: RegExp, message?: string): void => assert.ok(!pattern.test(text), message ?? `no ${pattern}`)
+const isDisabled = (tag: string): boolean => /\sdisabled(?=[\s>])/.test(tag)
+
+/** Runs `actions` from `state` and returns the last outcome. */
+function run(state: ViewState, ...actions: Action[]) {
+  let outcome = press(state, actions[0])
+  for (const action of actions.slice(1)) {
+    outcome = press(outcome.state, action)
+  }
+  return outcome
+}
+
+test('the markup for Ocean shows the workspace, the swatch, 8 favorites and 60 library colors', () => {
+  const html = markup(view(OCEAN))
+  assert.match(html, /<p class="workspace"[^>]*>orca-plugin-root<\/p>/)
+  assert.match(html, /<div class="current" data-swatch="#1a6e9c"><span class="big" data-ink="#ffffff">Ocean<\/span><span class="small mono" data-ink="#ffffff">#1a6e9c<\/span><\/div>/)
+
+  const tiles = buttons(html).filter((tag) => tag.includes('data-action="tile"'))
+  assert.deepEqual(
+    tiles.map(labelOf),
+    DEFAULT_FAVORITES.map((slot, index) => `Favorite ${index + 1}: ${slot?.name} ${slot?.hex}`)
+  )
+  for (let slot = 1; slot <= 8; slot += 1) {
+    assert.match(html, new RegExp(`<span class="slot" data-ink="#[0-9a-f]{6}">${slot}</span>`))
+  }
+
+  const dots = buttons(html).filter((tag) => tag.includes('data-action="library"'))
+  assert.equal(dots.length, 60)
+  assert.deepEqual(
+    dots.map(labelOf),
+    windowLibrary().map((color) => `${color.palette} ${color.name} ${color.applied}`)
+  )
+  const rows = html.match(/<div class="lib-row"><span class="palette">([^<]*)<\/span>/g) ?? []
+  assert.deepEqual(
+    rows.map((row) => /palette">([^<]*)</.exec(row)?.[1]),
+    PALETTES.map((name) => escapeHtml(name))
+  )
+  // D15: each dot shows the frame color, frameColor(deep), with its accent (light) as the ring.
+  const mauve = windowLibrary()[0]
+  assert.equal(mauve.applied, frameColor('#8839ef'))
+  for (const [index, color] of windowLibrary().entries()) {
+    const tag = dots[index]
+    assert.match(tag, new RegExp(`data-swatch="${color.applied}"`))
+    assert.match(tag, new RegExp(`data-ink="${color.light}"`))
+    assert.match(tag, new RegExp(`title="${color.palette} ${color.name} ${color.applied} \\(accent ${color.light}\\)"`))
+  }
+  assert.match(CSS, /\.dot \{[^}]*box-shadow: inset 0 0 0 2px currentColor;/)
+  assert.match(CSS, /\.dot\.ring \{[^}]*inset 0 0 0 2px currentColor;/)
+
+  const current = controls(html).filter((tag) => tag.includes('aria-current="true"'))
+  assert.deepEqual(current.map(labelOf), ['Favorite 2: Ocean #1a6e9c'])
+  assert.ok(current.every((tag) => tag.includes('#1a6e9c')))
+  assert.match(html, /<span class="swatch ring" data-swatch="#1a6e9c">/)
+  // The Tab stop of the grid is the tile of the workspace color.
+  assert.match(withLabel(html, 'Favorite 2: Ocean #1a6e9c'), /tabindex="0"/)
+  assert.match(withLabel(html, 'Favorite 1: Indigo #320d9e'), /tabindex="-1"/)
+  assert.match(withLabel(html, `Catppuccin Mauve ${frameColor('#8839ef')}`), /tabindex="0"/)
+  assert.ok(!controls(html).some(isDisabled), 'every control works')
+})
+
+test('a library color of the workspace has the ring and aria-current, and is the Tab stop', () => {
+  const nord = windowLibrary().find((color) => color.palette === 'Nord' && color.name === 'Frost')
+  assert.ok(nord)
+  const html = markup(view({ ...OCEAN, color: nord.applied, colorName: 'Nord Frost' }))
+  const tag = withLabel(html, `Nord Frost ${nord.applied}`)
+  assert.match(tag, /class="dot ring"/)
+  assert.match(tag, /aria-current="true"/)
+  assert.match(tag, /tabindex="0"/)
+  assert.match(withLabel(html, `Catppuccin Mauve ${frameColor('#8839ef')}`), /tabindex="-1"/)
+  assert.equal(controls(html).filter((item) => item.includes('aria-current')).length, 1)
+  // No favorite has the color: the first tile is the Tab stop.
+  assert.match(withLabel(html, 'Favorite 1: Indigo #320d9e'), /tabindex="0"/)
+})
+
+test('the hero of a library color shows the name, the applied hex and the accent hex', () => {
+  const mauve = windowLibrary()[0]
+  const html = markup(view({ ...OCEAN, color: mauve.applied, colorName: 'Catppuccin Mauve' }))
+  assert.match(
+    html,
+    new RegExp(
+      `<div class="current" data-swatch="${mauve.applied}"><span class="big" data-ink="#ffffff">Catppuccin Mauve</span>` +
+        `<span class="small mono" data-ink="#ffffff">${mauve.applied} <span class="accent">accent #cba6f7</span></span></div>`
+    )
+  )
+  // A color typed as the accent itself is applied as it is: no accent line.
+  const typed = markup(view({ ...OCEAN, color: '#cba6f7', colorName: 'Catppuccin Mauve' }))
+  assert.match(typed, /<span class="small mono" data-ink="#000000">#cba6f7<\/span><\/div>/)
+})
+
+test('a favorite whose name is its hex shows the hex once', () => {
+  const favorites: FavoriteSlot[] = [...DEFAULT_FAVORITES]
+  favorites[2] = { name: '#ff6600', hex: '#ff6600' }
+  const html = markup(view({ ...OCEAN, favorites }))
+  assert.ok(withLabel(html, 'Favorite 3: #ff6600'))
+  assert.match(html, /<span class="caption">#ff6600<\/span>/)
+})
+
+test('each press sends its request', () => {
+  const state = view(OCEAN)
+  assert.deepEqual(press(state, { type: 'tile', slot: 3 }).request, { name: 'tint.set', input: { hex: '#2b6a3a' } })
+  // A library swatch sends the color Tint applies: frameColor(deep), not the accent.
+  assert.deepEqual(press(state, { type: 'library', index: 0 }).request, {
+    name: 'tint.set',
+    input: { hex: frameColor('#8839ef') }
+  })
+  assert.deepEqual(press(state, { type: 'random' }).request, { name: 'tint.random' })
+  assert.deepEqual(press(state, { type: 'darken' }).request, { name: 'tint.darken' })
+  assert.deepEqual(press(state, { type: 'lighten' }).request, { name: 'tint.lighten' })
+  assert.deepEqual(press(state, { type: 'clear' }).request, { name: 'tint.clear' })
+  const copy = press(state, { type: 'copy' })
+  assert.equal(copy.copy, '#1a6e9c')
+  assert.equal(copy.request, undefined)
+})
+
+test('a + tile saves the workspace color into its slot', () => {
+  const favorites: FavoriteSlot[] = [...DEFAULT_FAVORITES]
+  favorites[7] = null
+  const state = view({ ...OCEAN, color: '#ff6600', colorName: null, favorites })
+  const html = markup(state)
+  const tag = withLabel(html, 'Save the current color as favorite 8')
+  assert.ok(!isDisabled(tag))
+  assert.match(html, /<span class="caption">Empty<\/span>/)
+  assert.deepEqual(press(state, { type: 'tile', slot: 8 }).request, {
+    name: 'tint.editFavorite',
+    input: { slot: 8, name: '#ff6600', hex: '#ff6600' }
+  })
+  const named = view({ ...OCEAN, favorites })
+  assert.deepEqual(press(named, { type: 'tile', slot: 8 }).request, {
+    name: 'tint.editFavorite',
+    input: { slot: 8, name: 'Ocean', hex: '#1a6e9c' }
+  })
+})
+
+test('the custom row: the live preview, Apply, Enter and the picker', () => {
+  let state = view(OCEAN)
+  assert.equal(customPickerValue(state), '#1a6e9c')
+  const typed = press(state, { type: 'customInput', value: 'f60' })
+  assert.equal(typed.render, false)
+  assert.equal(typed.request, undefined)
+  state = typed.state
+  assert.equal(customPickerValue(state), '#ff6600')
+  const applied = press(state, { type: 'apply' })
+  assert.deepEqual(applied.request, { name: 'tint.set', input: { hex: '#ff6600' } })
+  assert.equal(applied.after, 'clearCustom')
+  const after = answered(applied.state, { ...OCEAN, color: '#ff6600', colorName: null }, applied.after)
+  assert.equal(after.custom, '')
+  assert.equal(after.tint?.color, '#ff6600')
+
+  const picked = press(view(OCEAN), { type: 'pickerInput', value: '#123456' })
+  assert.equal(picked.state.custom, '#123456')
+  assert.equal(picked.request, undefined)
+  assert.deepEqual(press(picked.state, { type: 'pickerChange', value: '#123456' }).request, {
+    name: 'tint.set',
+    input: { hex: '#123456' }
+  })
+  assert.equal(customPickerValue(view(NO_COLOR)), '#320d9e')
+})
+
+test('Edit mode: the form, Use current color, Save, Cancel, × and Reset favorites', () => {
+  let state = view(OCEAN)
+  let outcome = press(state, { type: 'toggleEdit' })
+  state = outcome.state
+  let html = markup(state)
+  assert.match(html, /data-action="toggleEdit"[^>]*aria-pressed="true"[^>]*>Done<\/button>/)
+  assert.ok(withLabel(html, 'Edit favorite 3: Forest'))
+  assert.equal(buttons(html).filter((tag) => tag.includes('data-action="emptySlot"')).length, 8)
+  assert.ok(buttons(html).filter((tag) => tag.includes('data-action="emptySlot"')).every((tag) => tag.includes('tabindex="-1"')))
+  assert.ok(withLabel(html, 'Empty favorite 3'))
+
+  outcome = press(state, { type: 'tile', slot: 3 })
+  assert.equal(outcome.request, undefined)
+  state = outcome.state
+  assert.deepEqual(state.form, { slot: 3, name: 'Forest', hex: '#2b6a3a', invalid: false })
+  html = markup(state)
+  assert.match(html, /<h3>Favorite 3<\/h3>/)
+  assert.match(html, /data-key="form-name"[^>]*value="Forest"/)
+  assert.match(html, /data-key="form-hex"[^>]*value="#2b6a3a"/)
+  // The ring marks the tile of the open form, not the workspace color.
+  assert.match(html, /<span class="swatch ring" data-swatch="#2b6a3a">/)
+  noMatch(html, /<span class="swatch ring" data-swatch="#1a6e9c">/)
+
+  state = press(state, { type: 'useCurrent' }).state
+  assert.deepEqual(state.form, { slot: 3, name: 'Ocean', hex: '#1a6e9c', invalid: false })
+  state = press(state, { type: 'formInput', field: 'name', value: 'Sea' }).state
+  outcome = press(state, { type: 'save' })
+  assert.deepEqual(outcome.request, { name: 'tint.editFavorite', input: { slot: 3, name: 'Sea', hex: '#1a6e9c' } })
+  assert.equal(answered(outcome.state, OCEAN, outcome.after).form, null)
+
+  outcome = press(state, { type: 'cancel' })
+  assert.equal(outcome.request, undefined)
+  assert.equal(outcome.state.form, null)
+  assert.ok(outcome.state.editing)
+
+  assert.deepEqual(press(state, { type: 'emptySlot', slot: 3 }).request, { name: 'tint.emptyFavorite', input: { slot: 3 } })
+  assert.equal(press(view(OCEAN), { type: 'emptySlot', slot: 3 }).request, undefined, '× works in Edit mode only')
+
+  assert.match(html, /data-action="resetAsk"/)
+  noMatch(markup(view(OCEAN)), /Reset favorites/)
+  outcome = press(state, { type: 'resetAsk' })
+  assert.equal(outcome.request, undefined)
+  html = markup(outcome.state)
+  assert.match(html, /Put the 8 presets back\?/)
+  assert.equal(press(outcome.state, { type: 'resetNo' }).request, undefined)
+  assert.equal(press(outcome.state, { type: 'resetNo' }).state.confirmReset, false)
+  const reset = press(outcome.state, { type: 'resetYes' })
+  assert.deepEqual(reset.request, { name: 'tint.resetFavorites' })
+  assert.equal(answered(reset.state, OCEAN, reset.after).confirmReset, false)
+
+  const done = press(state, { type: 'toggleEdit' }).state
+  assert.equal(done.editing, false)
+  assert.equal(done.form, null)
+  assert.match(markup(done), />Edit<\/button>/)
+})
+
+test('the form of an empty slot starts with the workspace color, or empty with no color', () => {
+  const favorites: FavoriteSlot[] = [...DEFAULT_FAVORITES]
+  favorites[7] = null
+  const edit = run(view({ ...OCEAN, favorites }), { type: 'toggleEdit' }, { type: 'tile', slot: 8 })
+  assert.deepEqual(edit.state.form, { slot: 8, name: 'Ocean', hex: '#1a6e9c', invalid: false })
+  const plain = run(view({ ...NO_COLOR, favorites }), { type: 'toggleEdit' }, { type: 'tile', slot: 8 })
+  assert.deepEqual(plain.state.form, { slot: 8, name: '', hex: '', invalid: false })
+  const html = markup(plain.state)
+  assert.ok(!isDisabled(withLabel(html, 'Edit favorite 8: Empty')))
+  assert.ok(isDisabled(withLabel(html, 'useCurrent')))
+})
+
+test('no workspace: the box, every control disabled, no ring', () => {
+  const html = markup(view(NO_WORKSPACE))
+  assert.match(html, /<div class="placeholder tall">No workspace is active\.<\/div>/)
+  const all = controls(html)
+  assert.ok(all.length >= 60 + 8 + 5 + 4)
+  assert.deepEqual(all.filter((tag) => !isDisabled(tag)), [])
+  noMatch(html, /aria-current|class="[^"]*\bring\b/)
+  // The favorites and the library still show their colors.
+  assert.match(html, /data-swatch="#320d9e"/)
+  assert.match(html, new RegExp(`data-swatch="${windowLibrary()[0].applied}"`))
+  for (const action of [{ type: 'random' }, { type: 'tile', slot: 1 }, { type: 'library', index: 0 }, { type: 'apply' }] as Action[]) {
+    assert.equal(press(view(NO_WORKSPACE, { custom: '#123' }), action).request, undefined)
+  }
+})
+
+test('no color: the box, and the color controls disabled', () => {
+  const favorites: FavoriteSlot[] = [...DEFAULT_FAVORITES]
+  favorites[7] = null
+  const html = markup(view({ ...NO_COLOR, favorites }))
+  assert.match(html, /<span class="big">No color<\/span><span class="small muted">Pick a swatch or press Random\.<\/span>/)
+  for (const label of ['Darken color', 'Lighten color', 'Copy hex', 'Clear color', 'Save the current color as favorite 8']) {
+    assert.ok(isDisabled(withLabel(html, label)), label)
+  }
+  assert.match(withLabel(html, 'Save the current color as favorite 8'), /title="Pick a color first"/)
+  assert.ok(!isDisabled(withLabel(html, 'random')))
+  assert.ok(!isDisabled(withLabel(html, 'Favorite 1: Indigo #320d9e')))
+  noMatch(html, /aria-current|class="[^"]*\bring\b/)
+  for (const type of ['darken', 'lighten', 'clear', 'copy'] as const) {
+    const outcome = press(view(NO_COLOR), { type })
+    assert.equal(outcome.request, undefined)
+    assert.equal(outcome.copy, undefined)
+  }
+})
+
+test('loading: the box, the library drawn, every control disabled', () => {
+  const html = markup(INITIAL)
+  assert.match(html, /Loading the workspace color/)
+  assert.equal(buttons(html).filter((tag) => tag.includes('data-action="library"')).length, 60)
+  assert.deepEqual(controls(html).filter((tag) => !isDisabled(tag)), [])
+  assert.equal(press(INITIAL, { type: 'random' }).request, undefined)
+})
+
+test('an invalid hex in the custom field and in the form marks the field and sends nothing', () => {
+  const custom = run(view(OCEAN), { type: 'customInput', value: '#12xz' }, { type: 'apply' })
+  assert.equal(custom.request, undefined)
+  let html = markup(custom.state)
+  assert.match(withLabel(html, 'Custom hex'), /aria-invalid="true"/)
+  assert.ok(html.includes(INVALID_HEX))
+  assert.equal(INVALID_HEX, 'Not a hex color. Use #rgb or #rrggbb.')
+  // The next key removes the mark.
+  const next = press(custom.state, { type: 'customInput', value: '#12x' })
+  assert.equal(next.render, true)
+  noMatch(markup(next.state), /aria-invalid/)
+
+  const form = run(view(OCEAN), { type: 'toggleEdit' }, { type: 'tile', slot: 3 }, { type: 'formInput', field: 'hex', value: 'blue' }, { type: 'save' })
+  assert.equal(form.request, undefined)
+  html = markup(form.state)
+  assert.match(html, /data-key="form-hex"[^>]*aria-invalid="true"/)
+  assert.ok(html.includes(INVALID_HEX))
+  assert.ok(form.state.form, 'the form stays open')
+})
+
+test('a failed request shows the error line and keeps the last state', () => {
+  const state = failed(view(OCEAN), 'timeout')
+  const html = markup(state)
+  assert.match(html, /<p class="error" role="alert">Tint could not change the color: timeout<\/p>/)
+  assert.equal(state.tint, OCEAN)
+  assert.equal(answered(state, OCEAN).error, null)
+})
+
+test('the Copy message', () => {
+  assert.match(markup(view(OCEAN, { note: { copied: true, hex: '#1a6e9c' } })), /aria-live="polite">Copied #1a6e9c</)
+  assert.match(
+    markup(view(OCEAN, { note: { copied: false, hex: '#1a6e9c' } })),
+    /aria-live="polite">Could not copy\. The hex is #1a6e9c\.</
+  )
+})
+
+test('a favorite name is text: markup characters are escaped', () => {
+  const favorites: FavoriteSlot[] = [...DEFAULT_FAVORITES]
+  favorites[0] = { name: '<b>&"x"', hex: '#320d9e' }
+  const html = markup(view({ ...OCEAN, workspaceName: '<i>ws</i>', favorites }))
+  assert.ok(html.includes('&lt;b&gt;&amp;&quot;x&quot;'))
+  noMatch(html, /<b>|<i>/)
+  const edit = markup(run(view({ ...OCEAN, favorites }), { type: 'toggleEdit' }, { type: 'tile', slot: 1 }).state)
+  assert.match(edit, /value="&lt;b&gt;&amp;&quot;x&quot;"/)
+  noMatch(edit, /<b>/)
+})
+
+test('a new state from the worker keeps the fields, the form and Edit mode', () => {
+  const typed = run(view(OCEAN), { type: 'customInput', value: '12' }, { type: 'toggleEdit' }, { type: 'tile', slot: 3 })
+  const forest = { ...OCEAN, color: '#2b6a3a', colorName: 'Forest' }
+  const next = withTint(typed.state, forest)
+  assert.equal(next.custom, '12')
+  assert.ok(next.editing)
+  assert.deepEqual(next.form, typed.state.form)
+  const html = markup(next)
+  assert.match(withLabel(html, 'Custom hex'), /value="12"/)
+  assert.match(html, /<h3>Favorite 3<\/h3>/)
+  // Outside the form the ring follows the new color.
+  const plain = markup(withTint(view(OCEAN), forest))
+  assert.match(plain, /<span class="swatch ring" data-swatch="#2b6a3a">/)
+  noMatch(plain, /<span class="swatch ring" data-swatch="#1a6e9c">/)
+})
+
+test('arrow keys, Home and End move in the favorites grid and the library', () => {
+  assert.equal(navTarget('favorites', 1, 'ArrowRight'), 2)
+  assert.equal(navTarget('favorites', 4, 'ArrowRight'), 4)
+  assert.equal(navTarget('favorites', 2, 'ArrowDown'), 6)
+  assert.equal(navTarget('favorites', 6, 'ArrowUp'), 2)
+  assert.equal(navTarget('favorites', 7, 'Home'), 5)
+  assert.equal(navTarget('favorites', 5, 'End'), 8)
+  assert.equal(navTarget('favorites', 5, 'Tab'), null)
+  assert.equal(navTarget('library', 0, 'ArrowRight'), 1)
+  assert.equal(navTarget('library', 0, 'ArrowLeft'), 0)
+  assert.equal(navTarget('library', 2, 'ArrowDown'), 8)
+  assert.equal(navTarget('library', 8, 'ArrowUp'), 2)
+  assert.equal(navTarget('library', 8, 'End'), 11)
+  assert.equal(navTarget('library', 59, 'ArrowDown'), 59)
+})
+
+test('the Tab order of the controls follows module 1.6.9', () => {
+  const html = markup(run(view(OCEAN), { type: 'toggleEdit' }, { type: 'tile', slot: 3 }).state)
+  const order = controls(html)
+    .filter((tag) => !tag.includes('tabindex="-1"'))
+    .map((tag) => /data-key="([^"]*)"/.exec(tag)?.[1])
+  assert.deepEqual(order, [
+    'random',
+    'darken',
+    'lighten',
+    'copy',
+    'clear',
+    'toggleEdit',
+    'tile-2',
+    'form-name',
+    'form-picker',
+    'form-hex',
+    'useCurrent',
+    'save',
+    'cancel',
+    'resetAsk',
+    'custom-picker',
+    'custom-hex',
+    'apply',
+    'lib-0'
+  ])
+  assert.equal(html.match(/<h2\b/g)?.length, 3)
+})
+
+test('the CSS uses only --orca-* variables for surfaces and text', () => {
+  noMatch(CSS, /#[0-9a-f]{3,6}\b/i)
+  assert.match(CSS, /outline: 2px solid var\(--orca-ring\); outline-offset: 2px/)
+  assert.match(CSS, /@media \(max-width: 279px\)/)
+  assert.match(CSS, /color-mix\(in srgb, var\(--orca-foreground\) 15%, transparent\)/)
+})
+
+/** The `data-key` values of the buttons with `tabindex="0"` in the arrow-key group `group`. */
+const tabStops = (html: string, group: string): string[] =>
+  buttons(html)
+    .filter((tag) => tag.includes(`data-nav="${group}"`) && tag.includes('tabindex="0"'))
+    .map((tag) => /data-key="([^"]*)"/.exec(tag)?.[1] ?? '')
+
+test('the favorites grid and the library each have exactly one Tab stop in every state', () => {
+  const states = [
+    INITIAL,
+    view(OCEAN),
+    view(NO_COLOR),
+    view(NO_WORKSPACE),
+    run(view(OCEAN), { type: 'toggleEdit' }, { type: 'tile', slot: 3 }).state
+  ]
+  for (const state of states) {
+    const html = markup(state)
+    assert.equal(tabStops(html, 'favorites').length, 1)
+    assert.equal(tabStops(html, 'library').length, 1)
+  }
+})
+
+test('a control that a render can remove names the control that gets the focus instead', () => {
+  const open = run(view(OCEAN), { type: 'toggleEdit' }, { type: 'tile', slot: 3 }).state
+  let html = markup(open)
+  for (const key of ['form-name', 'form-picker', 'form-hex', 'useCurrent', 'save', 'cancel']) {
+    assert.match(withLabel(html, key), /data-fallback="tile-3"/, key)
+  }
+  // The x button of each filled slot has its own key and goes back to its tile.
+  assert.match(html, /data-action="emptySlot" data-slot="3" data-key="remove-3" data-fallback="tile-3" tabindex="-1"/)
+  // Escape or Cancel closes the form; the tile it names is still there.
+  const closed = press(open, { type: 'cancel' })
+  assert.equal(closed.state.form, null)
+  assert.equal(closed.render, true)
+  assert.ok(markup(closed.state).includes('data-key="tile-3"'))
+
+  const asking = press(open, { type: 'resetAsk' }).state
+  html = markup(asking)
+  assert.match(withLabel(html, 'resetYes'), /data-fallback="resetAsk"/)
+  assert.match(withLabel(html, 'resetNo'), /data-fallback="resetAsk"/)
+  assert.ok(markup(press(asking, { type: 'resetNo' }).state).includes('data-key="resetAsk"'))
+})
+
+test('a picker input never rebuilds the markup, also when it removes the invalid mark', () => {
+  const custom = run(view(OCEAN), { type: 'customInput', value: '#12xz' }, { type: 'apply' }).state
+  assert.equal(custom.customInvalid, true)
+  const picked = press(custom, { type: 'pickerInput', value: '#ff6600' })
+  assert.equal(picked.render, false)
+  assert.equal(picked.state.customInvalid, false)
+  assert.equal(picked.state.custom, '#ff6600')
+  noMatch(markup(picked.state), /aria-invalid/)
+
+  const form = run(view(OCEAN), { type: 'toggleEdit' }, { type: 'tile', slot: 3 }, { type: 'formInput', field: 'hex', value: 'blue' }, { type: 'save' }).state
+  assert.equal(form.form?.invalid, true)
+  const formPicked = press(form, { type: 'formPicker', value: '#ff6600' })
+  assert.equal(formPicked.render, false)
+  assert.equal(formPicked.state.form?.invalid, false)
+  assert.equal(formPicked.state.form?.hex, '#ff6600')
+  // A key in a text field still renders to remove the mark (the caret is kept).
+  assert.equal(press(form, { type: 'formInput', field: 'hex', value: 'blu' }).render, true)
+})
+
+test('no workspace with an open form: the form is disabled, but Cancel, the Reset Cancel and Done still work', () => {
+  const open = run(view(OCEAN), { type: 'toggleEdit' }, { type: 'tile', slot: 3 }, { type: 'resetAsk' }).state
+  const off = withTint(open, NO_WORKSPACE)
+  const html = markup(off)
+  for (const key of ['form-name', 'form-picker', 'form-hex', 'useCurrent', 'save', 'resetYes']) {
+    assert.ok(isDisabled(withLabel(html, key)), `${key} disabled`)
+  }
+  for (const key of ['cancel', 'resetNo', 'toggleEdit']) {
+    assert.ok(!isDisabled(withLabel(html, key)), `${key} enabled`)
+  }
+  assert.equal(press(off, { type: 'save' }).request, undefined)
+  assert.equal(press(off, { type: 'useCurrent' }).state, off)
+  assert.equal(press(off, { type: 'resetYes' }).request, undefined)
+  assert.equal(press(off, { type: 'cancel' }).state.form, null)
+  assert.equal(press(off, { type: 'resetNo' }).state.confirmReset, false)
+  const done = press(off, { type: 'toggleEdit' })
+  assert.equal(done.request, undefined)
+  assert.deepEqual([done.state.editing, done.state.form, done.state.confirmReset], [false, null, false])
+  // Out of Edit mode, Edit stays disabled with no workspace.
+  assert.ok(isDisabled(withLabel(markup(done.state), 'toggleEdit')))
+  assert.equal(press(done.state, { type: 'toggleEdit' }).state.editing, false)
+})
+
+test('the page root has only the class tint', () => {
+  for (const state of [INITIAL, view(NO_WORKSPACE), view(OCEAN)]) {
+    assert.match(markup(state), /^<main class="tint">/)
+  }
+})

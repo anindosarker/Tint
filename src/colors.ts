@@ -1,0 +1,287 @@
+// Preset colors and small color helpers. Every result is a fixed `#rrggbb` color in lower case,
+// because Orca refuses a theme color that is not one fixed color (no color-mix(), no var()).
+
+export interface Preset {
+  readonly id: string
+  readonly name: string
+  readonly hex: string
+}
+
+export const PRESETS: readonly Preset[] = [
+  { id: 'indigo', name: 'Indigo', hex: '#320d9e' },
+  { id: 'ocean', name: 'Ocean', hex: '#1a6e9c' },
+  { id: 'forest', name: 'Forest', hex: '#2b6a3a' },
+  { id: 'plum', name: 'Plum', hex: '#7b2fa8' },
+  { id: 'rust', name: 'Rust', hex: '#a3431b' },
+  { id: 'crimson', name: 'Crimson', hex: '#9b1c31' },
+  { id: 'teal', name: 'Teal', hex: '#0b6e6e' },
+  { id: 'gold', name: 'Gold', hex: '#8a6d0b' }
+]
+
+/** The preset with this color, or undefined. */
+export function presetOf(hex: string): Preset | undefined {
+  return PRESETS.find((preset) => preset.hex === hex)
+}
+
+/** Accepts `#rgb` or `#rrggbb`, with or without `#`, any case, with spaces around it. */
+export function parseHex(input: string): string | null {
+  const match = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(input.trim())
+  if (!match) {
+    return null
+  }
+  const digits = match[1].toLowerCase()
+  const full =
+    digits.length === 3
+      ? digits
+          .split('')
+          .map((digit) => digit + digit)
+          .join('')
+      : digits
+  return `#${full}`
+}
+
+type Rgb = readonly [number, number, number]
+
+function toRgb(hex: string): Rgb {
+  const parsed = parseHex(hex)
+  if (!parsed) {
+    throw new Error(`Not a hex color: ${hex}`)
+  }
+  return [
+    parseInt(parsed.slice(1, 3), 16),
+    parseInt(parsed.slice(3, 5), 16),
+    parseInt(parsed.slice(5, 7), 16)
+  ]
+}
+
+function toHex(rgb: Rgb): string {
+  return `#${rgb
+    .map((channel) =>
+      Math.round(Math.min(255, Math.max(0, channel)))
+        .toString(16)
+        .padStart(2, '0')
+    )
+    .join('')}`
+}
+
+/** `hex` moved `ratio` (0 to 1) of the way toward `other`. */
+export function mix(hex: string, other: string, ratio: number): string {
+  const from = toRgb(hex)
+  const to = toRgb(other)
+  const amount = Math.min(1, Math.max(0, ratio))
+  return toHex([
+    from[0] + (to[0] - from[0]) * amount,
+    from[1] + (to[1] - from[1]) * amount,
+    from[2] + (to[2] - from[2]) * amount
+  ])
+}
+
+/** A positive `factor` (up to 1) lightens toward white, a negative one darkens toward black. */
+export function shade(hex: string, factor: number): string {
+  return factor >= 0 ? mix(hex, '#ffffff', factor) : mix(hex, '#000000', -factor)
+}
+
+function luminance(hex: string): number {
+  const [r, g, b] = toRgb(hex).map((channel) => {
+    const value = channel / 255
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/** The WCAG contrast ratio of two colors, from 1 to 21. */
+export function contrast(a: string, b: string): number {
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (light + 0.05) / (dark + 0.05)
+}
+
+/** White or black, whichever has the higher contrast on `hex`. */
+export function readableOn(hex: string): '#ffffff' | '#000000' {
+  const light = luminance(hex)
+  const onWhite = 1.05 / (light + 0.05)
+  const onBlack = (light + 0.05) / 0.05
+  return onWhite >= onBlack ? '#ffffff' : '#000000'
+}
+
+/** Hue (0 to 360), saturation and lightness (0 to 1) of a color. */
+type Hsl = readonly [number, number, number]
+
+function toHsl(hex: string): Hsl {
+  const [r, g, b] = toRgb(hex).map((channel) => channel / 255)
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const lightness = (max + min) / 2
+  if (max === min) {
+    return [0, 0, lightness]
+  }
+  const delta = max - min
+  const saturation = lightness > 0.5 ? delta / (2 - max - min) : delta / (max + min)
+  const hue =
+    max === r ? ((g - b) / delta + (g < b ? 6 : 0)) * 60 : max === g ? ((b - r) / delta + 2) * 60 : ((r - g) / delta + 4) * 60
+  return [hue, saturation, lightness]
+}
+
+function fromHsl([hue, saturation, lightness]: Hsl): string {
+  const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation
+  const h = (((hue % 360) + 360) % 360) / 60
+  const x = chroma * (1 - Math.abs((h % 2) - 1))
+  const [r, g, b] =
+    h < 1 ? [chroma, x, 0] : h < 2 ? [x, chroma, 0] : h < 3 ? [0, chroma, x] : h < 4 ? [0, x, chroma] : h < 5 ? [x, 0, chroma] : [chroma, 0, x]
+  const m = lightness - chroma / 2
+  return toHex([(r + m) * 255, (g + m) * 255, (b + m) * 255])
+}
+
+/** The darken and lighten step: 10 points of HSL lightness, as the Peacock extension does. */
+export const LIGHTNESS_STEP = 0.1
+
+/** `hex` with its HSL lightness moved by `amount` (-1 to 1), kept between black and white. */
+export function adjustLightness(hex: string, amount: number): string {
+  const [hue, saturation, lightness] = toHsl(hex)
+  return fromHsl([hue, saturation, Math.min(1, Math.max(0, lightness + amount))])
+}
+
+/** One favorite slot: a name and a `#rrggbb` color, or null for an empty slot. */
+export type Favorite = {
+  readonly name: string
+  readonly hex: string
+}
+
+export type FavoriteSlot = Favorite | null
+
+/** The number of favorite slots. */
+export const FAVORITE_COUNT = 8
+
+/** The favorites on first start: the 8 presets in their order. */
+export const DEFAULT_FAVORITES: readonly FavoriteSlot[] = PRESETS.map(({ name, hex }) => ({ name, hex }))
+
+/** A favorite name: trimmed, at most this many characters. */
+export const MAX_NAME_LENGTH = 40
+
+/** A valid favorite from `name` and `hex`, or null when `hex` is not a hex color. An empty name becomes the hex. */
+export function favoriteOf(name: string, hex: string): Favorite | null {
+  const parsed = parseHex(hex)
+  if (!parsed) {
+    return null
+  }
+  const trimmed = name.trim().slice(0, MAX_NAME_LENGTH)
+  return { name: trimmed || parsed, hex: parsed }
+}
+
+/**
+ * The 8 slots read from a stored value; null for a value that is not a list (first start). A
+ * slot that is not a valid favorite is empty; a short list is filled with empty slots.
+ */
+export function parseFavorites(value: unknown): FavoriteSlot[] | null {
+  if (!Array.isArray(value)) {
+    return null
+  }
+  return Array.from({ length: FAVORITE_COUNT }, (_, index) => {
+    const slot: unknown = value[index]
+    if (!slot || typeof slot !== 'object') {
+      return null
+    }
+    const { name, hex } = slot as { name?: unknown; hex?: unknown }
+    return typeof name === 'string' && typeof hex === 'string' ? favoriteOf(name, hex) : null
+  })
+}
+
+/** The name of `hex`: the first favorite with that color, else the preset name, else null. */
+export function nameOf(hex: string, favorites: readonly FavoriteSlot[]): string | null {
+  return favorites.find((slot) => slot?.hex === hex)?.name ?? presetOf(hex)?.name ?? null
+}
+
+// ---------------------------------------------------------------------------------------------
+// OKLCH (Björn Ottosson, https://bottosson.github.io/posts/oklab/) and the frame band of D15.
+
+/** OKLCH lightness (0 to 1), chroma (0 and up) and hue (degrees, 0 to 360) of a color. */
+export type Oklch = readonly [number, number, number]
+
+const toLinear = (channel: number): number => {
+  const value = channel / 255
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+}
+
+const fromLinear = (value: number): number =>
+  255 * (value <= 0.0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - 0.055)
+
+/** `hex` in OKLCH. */
+export function toOklch(hex: string): Oklch {
+  const [r, g, b] = toRgb(hex).map(toLinear)
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+  const lightness = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s
+  const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s
+  const bb = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s
+  const hue = (Math.atan2(bb, a) * 180) / Math.PI
+  return [lightness, Math.hypot(a, bb), hue < 0 ? hue + 360 : hue]
+}
+
+/** Linear sRGB of an OKLCH color; a channel outside 0 to 1 means the color is outside sRGB. */
+function oklchToLinear([lightness, chroma, hue]: Oklch): Rgb {
+  const angle = (hue * Math.PI) / 180
+  const a = chroma * Math.cos(angle)
+  const b = chroma * Math.sin(angle)
+  const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3
+  const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3
+  const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s
+  ]
+}
+
+const inGamut = (rgb: Rgb): boolean => rgb.every((value) => value >= -1e-7 && value <= 1 + 1e-7)
+
+/** The OKLCH color as `#rrggbb`, with its chroma lowered only as far as needed to stay in sRGB. */
+function fromOklch([lightness, chroma, hue]: Oklch): string {
+  let fit = chroma
+  if (!inGamut(oklchToLinear([lightness, chroma, hue]))) {
+    let low = 0
+    let high = chroma
+    for (let step = 0; step < 40; step += 1) {
+      const middle = (low + high) / 2
+      if (inGamut(oklchToLinear([lightness, middle, hue]))) {
+        low = middle
+      } else {
+        high = middle
+      }
+    }
+    fit = low
+  }
+  const [r, g, b] = oklchToLinear([lightness, fit, hue]).map((value) => fromLinear(Math.min(1, Math.max(0, value))))
+  return toHex([r, g, b])
+}
+
+/** The OKLCH lightness band of the window frame (D15). */
+export const FRAME_MIN_LIGHTNESS = 0.3
+export const FRAME_MAX_LIGHTNESS = 0.55
+
+/**
+ * `hex` as a window frame color (D15): a color lighter than OKLCH L 0.55 gets L 0.55, a color
+ * darker than L 0.30 gets L 0.30; the hue stays, and the chroma is lowered only as far as needed
+ * to stay in sRGB. A color in the band comes back unchanged.
+ */
+export function frameColor(hex: string): string {
+  const parsed = parseHex(hex)
+  if (!parsed) {
+    throw new Error(`Not a hex color: ${hex}`)
+  }
+  const [lightness, chroma, hue] = toOklch(parsed)
+  if (lightness >= FRAME_MIN_LIGHTNESS && lightness <= FRAME_MAX_LIGHTNESS) {
+    return parsed
+  }
+  const darker = lightness > FRAME_MAX_LIGHTNESS
+  const edge = darker ? FRAME_MAX_LIGHTNESS : FRAME_MIN_LIGHTNESS
+  // Rounding to 8 bits can move the lightness a little past the edge: step inside until it fits.
+  let result = parsed
+  for (let nudge = 0; nudge <= 0.02; nudge += 0.001) {
+    result = fromOklch([darker ? edge - nudge : edge + nudge, chroma, hue])
+    const fitted = toOklch(result)[0]
+    if (fitted >= FRAME_MIN_LIGHTNESS && fitted <= FRAME_MAX_LIGHTNESS) {
+      break
+    }
+  }
+  return result
+}

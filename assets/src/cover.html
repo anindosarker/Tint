@@ -1,0 +1,73 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Tint cover</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1600px;height:1000px;overflow:hidden}
+body{background:radial-gradient(1200px 800px at 75% 60%,#1a1a22 0%,#0c0c0f 60%,#08080a 100%);font-family:-apple-system,"SF Pro Display","Helvetica Neue",Arial,sans-serif;color:#f4f4f5;position:relative}
+.glow{position:absolute;border-radius:50%;filter:blur(120px);opacity:.45}
+.brand{position:absolute;left:96px;top:64px;display:flex;align-items:center;gap:28px}
+.brand img{width:104px;height:104px}
+.brand h1{font-size:120px;font-weight:800;letter-spacing:-4px;line-height:1}
+.tag{position:absolute;left:100px;top:200px;font-size:40px;font-weight:500;color:#c9c9d1;letter-spacing:-.5px}
+.swatches{position:absolute;right:100px;top:104px;display:flex;gap:12px}
+.swatches i{width:30px;height:30px;border-radius:8px;display:block;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
+.win{position:absolute;width:700px;height:440px;border-radius:14px;overflow:hidden;background:#0a0a0a;
+  box-shadow:0 40px 80px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.08);display:grid;grid-template-rows:44px 1fr 30px}
+.top{background:var(--c);display:flex;align-items:flex-end;padding:0 0 0 14px;gap:6px;position:relative}
+.dots{position:absolute;left:16px;top:16px;display:flex;gap:8px}
+.dots b{width:12px;height:12px;border-radius:50%;background:rgba(255,255,255,.35);display:block}
+.tab{margin-left:auto;margin-right:0}
+.tabs{position:absolute;left:200px;bottom:0;display:flex;gap:4px}
+.tabs span{height:32px;padding:0 18px;display:flex;align-items:center;font-size:13px;color:rgba(255,255,255,.75);border-radius:8px 8px 0 0}
+.tabs span.on{background:#0a0a0a;color:#fff}
+.mid{display:grid;grid-template-columns:180px 1fr;background:var(--d)}
+.side{background:var(--d);padding:14px 10px;display:flex;flex-direction:column;gap:8px;border-right:1px solid var(--c)}
+.side .h{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:rgba(255,255,255,.45);padding:2px 8px 6px}
+.card{height:46px;border-radius:8px;background:rgba(255,255,255,.04);padding:9px 10px;display:flex;flex-direction:column;gap:7px}
+.card.on{background:var(--c)}
+.card u{display:block;height:8px;border-radius:4px;background:rgba(255,255,255,.35);text-decoration:none}
+.card u+u{width:60%;background:rgba(255,255,255,.18)}
+.term{background:#0a0a0a;margin:0 8px 0 0;padding:22px 24px;font:15px/1.75 "SF Mono",Menlo,monospace;color:#a1a1aa}
+.term .p{color:var(--a)}
+.term .ok{color:#4ade80}
+.term .w{color:#e4e4e7}
+.cur{display:inline-block;width:9px;height:17px;background:#e4e4e7;vertical-align:-3px}
+.bar{background:var(--d);border-top:1px solid rgba(255,255,255,.06);display:flex;align-items:center;padding:0 14px;font-size:13px;color:#e4e4e7;gap:18px}
+.bar .dot{color:var(--a)}
+.bar .r{margin-left:auto;color:rgba(255,255,255,.4)}
+</style></head><body>
+<div class="glow" style="left:1100px;top:500px;width:440px;height:440px;background:#320d9e"></div>
+<div class="glow" style="left:620px;top:420px;width:380px;height:380px;background:#9b1c31"></div>
+<div class="glow" style="left:120px;top:340px;width:360px;height:360px;background:#2b6a3a"></div>
+
+<div class="brand"><img src="../icon.png" alt=""><h1>Tint</h1></div>
+<div class="tag">Each Orca workspace gets its own color.</div>
+<div class="swatches">
+  <i style="background:#320d9e"></i><i style="background:#1a6e9c"></i><i style="background:#2b6a3a"></i><i style="background:#7b2fa8"></i>
+  <i style="background:#a3431b"></i><i style="background:#9b1c31"></i><i style="background:#0b6e6e"></i><i style="background:#8a6d0b"></i>
+</div>
+
+<!-- back: Forest -->
+<div class="win" style="left:90px;top:340px;--c:#2b6a3a;--d:#2a3d2f;--a:#7fd08f">
+  <div class="top"><div class="dots"><b></b><b></b><b></b></div><div class="tabs"><span class="on">terminal</span><span>agent</span></div></div>
+  <div class="mid"><div class="side"><div class="h">Workspaces</div><div class="card on"><u></u><u></u></div><div class="card"><u></u><u></u></div><div class="card"><u></u><u></u></div></div>
+  <div class="term"><div><span class="p">$</span> <span class="w">npm test</span></div><div class="ok">✓ 42 passing</div><div><span class="p">$</span> <span class="cur"></span></div></div></div>
+  <div class="bar"><span><span class="dot">●</span> Forest</span><span class="r">main</span></div>
+</div>
+
+<!-- middle: Crimson -->
+<div class="win" style="left:460px;top:410px;--c:#9b1c31;--d:#4c262c;--a:#f2788c">
+  <div class="top"><div class="dots"><b></b><b></b><b></b></div><div class="tabs"><span class="on">agent</span><span>terminal</span><span>diff</span></div></div>
+  <div class="mid"><div class="side"><div class="h">Workspaces</div><div class="card"><u></u><u></u></div><div class="card on"><u></u><u></u></div><div class="card"><u></u><u></u></div><div class="card"><u></u><u></u></div></div>
+  <div class="term"><div><span class="p">›</span> <span class="w">fix the failing build</span></div><div>Reading project files…</div><div class="ok">✓ Build passes</div><div><span class="p">›</span> <span class="cur"></span></div></div></div>
+  <div class="bar"><span><span class="dot">●</span> Crimson</span><span class="r">feature-branch</span></div>
+</div>
+
+<!-- front: Indigo -->
+<div class="win" style="left:830px;top:480px;width:700px;height:460px;--c:#320d9e;--d:#2c214d;--a:#a48cff">
+  <div class="top"><div class="dots"><b></b><b></b><b></b></div><div class="tabs"><span class="on">terminal</span><span>agent</span><span>notes</span></div></div>
+  <div class="mid"><div class="side"><div class="h">Workspaces</div><div class="card on"><u></u><u></u></div><div class="card"><u></u><u></u></div><div class="card"><u></u><u></u></div><div class="card"><u></u><u></u></div></div>
+  <div class="term"><div><span class="p">$</span> <span class="w">git status</span></div><div>On branch my-feature</div><div>nothing to commit, working tree clean</div><div><span class="p">$</span> <span class="w">npm run build</span></div><div class="ok">✓ built in 1.2s</div><div><span class="p">$</span> <span class="cur"></span></div></div></div>
+  <div class="bar"><span><span class="dot">●</span> Indigo</span><span class="r">my-feature</span></div>
+</div>
+</body></html>

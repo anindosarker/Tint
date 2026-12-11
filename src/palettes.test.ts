@@ -1,0 +1,178 @@
+import { assert, test } from 'orca/testing'
+import { DEFAULT_FAVORITES, PRESETS, contrast, frameColor, mix, readableOn } from './colors'
+import {
+  LIBRARY,
+  appliedOfLight,
+  PALETTES,
+  colorNameOf,
+  favoriteNameOf,
+  fitsWindow,
+  fullName,
+  libraryColorOf,
+  randomLibraryColor,
+  windowColor,
+  windowLibrary
+} from './palettes'
+import { buildAppearance } from './theme'
+
+/** A seeded random source, so a failing case can be found again. */
+function seeded(seed: number): () => number {
+  let value = seed
+  return () => {
+    value = (value * 1103515245 + 12345) % 2147483648
+    return value / 2147483648
+  }
+}
+
+function tokensOf(color: string): Record<string, string> {
+  return (JSON.parse(buildAppearance(color).app) as { tokens: Record<string, string> }).tokens
+}
+
+test('the library holds at least 50 colors from the 10 palettes, each { palette, name, light, deep }', () => {
+  assert.ok(LIBRARY.length >= 50, `${LIBRARY.length} colors`)
+  assert.deepEqual([...new Set(LIBRARY.map((color) => color.palette))], [...PALETTES])
+  assert.equal(PALETTES.length, 10)
+  for (const color of LIBRARY) {
+    assert.deepEqual(Object.keys(color).sort(), ['deep', 'light', 'name', 'palette'])
+    assert.match(color.light, /^#[0-9a-f]{6}$/, fullName(color))
+    assert.match(color.deep, /^#[0-9a-f]{6}$/, fullName(color))
+    assert.ok(color.name.length > 0)
+  }
+  assert.equal(new Set(LIBRARY.map(fullName)).size, LIBRARY.length, 'full names are unique')
+  assert.equal(fullName(LIBRARY[0]), 'Catppuccin Mauve')
+  // D15: light = Catppuccin Mocha, deep = Catppuccin Latte.
+  assert.equal(LIBRARY[0].light, '#cba6f7')
+  assert.equal(LIBRARY[0].deep, '#8839ef')
+})
+
+test('Solarized deep is light; Nord and Dracula deep is computed from light by the frame band', () => {
+  for (const color of LIBRARY) {
+    if (color.palette === 'Solarized') {
+      assert.equal(color.deep, color.light, fullName(color))
+    } else if (color.palette === 'Nord' || color.palette === 'Dracula') {
+      assert.equal(color.deep, frameColor(color.light), fullName(color))
+    } else {
+      assert.notEqual(color.deep, color.light, fullName(color))
+    }
+  }
+})
+
+test('every applied library color keeps the tab tokens and passes the D3 walk and the D4 frame', () => {
+  // The pairs Orca 1.4.305 checks at 4.5; a pair below it loses its tokens.
+  const pairs = [
+    ['--tab-inactive', '--tab-inactive-foreground'],
+    ['--tab-inactive', '--tab-active-foreground'],
+    ['--tab-active', '--tab-active-foreground'],
+    ['--worktree-sidebar', '--worktree-sidebar-foreground'],
+    ['--worktree-sidebar-active', '--worktree-sidebar-foreground'],
+    ['--worktree-sidebar-accent', '--worktree-sidebar-accent-foreground']
+  ]
+  const applied = windowLibrary()
+  assert.equal(applied.length, LIBRARY.length)
+  for (const color of applied) {
+    const hex = color.applied
+    assert.match(hex, /^#[0-9a-f]{6}$/)
+    const tokens = tokensOf(hex)
+    assert.equal(tokens['--tab-bar'], hex, fullName(color))
+    assert.equal(tokens['--tab-inactive'], hex, fullName(color))
+    for (const [surface, text] of pairs) {
+      assert.ok(contrast(tokens[surface], tokens[text]) >= 4.5, `${fullName(color)} ${hex} ${surface} ${text}`)
+    }
+    const ink = readableOn(hex)
+    assert.ok(contrast(tokens['--tab-inactive-foreground'], mix(hex, ink, 0.7)) < 1.6, `${fullName(color)} tab text`)
+    assert.equal(tokens['--worktree-sidebar'], mix('#2a2a2a', hex, 0.3), `${fullName(color)} frame`)
+    assert.ok(fitsWindow(hex))
+  }
+  // The applied colors differ from each other, so each names one library color.
+  assert.equal(new Set(applied.map((color) => color.applied)).size, applied.length)
+})
+
+test('a color that fits stays as it is; a pale one is darkened', () => {
+  // Pale accents with black tab text fit (D3): they keep their hex.
+  assert.equal(windowColor('#cba6f7'), '#cba6f7')
+  assert.equal(windowColor('#89b4fa'), '#89b4fa')
+  assert.equal(windowColor('#458588'), '#458588')
+  // A color that loses the full D4 frame is darkened a little.
+  assert.equal(fitsWindow('#50fa7b'), false)
+  assert.equal(windowColor('#50fa7b'), '#05fa3f')
+  assert.equal(windowColor('#a6e3a1'), '#96df91')
+  assert.equal(windowColor('#8be9fd'), '#59dffd')
+  for (const preset of DEFAULT_FAVORITES) {
+    assert.equal(windowColor(preset!.hex), preset!.hex)
+  }
+})
+
+test('a library color applies frameColor(deep); the D3 and D4 darkening after the band changes none', () => {
+  for (const color of windowLibrary()) {
+    assert.equal(color.applied, windowColor(frameColor(color.deep)), fullName(color))
+    assert.equal(color.applied, frameColor(color.deep), fullName(color))
+  }
+  assert.equal(windowLibrary()[0].applied, frameColor('#8839ef'))
+  // A deep value in the band is applied as it is (Gruvbox Red faded_red).
+  assert.equal(windowLibrary().find((color) => fullName(color) === 'Gruvbox Red')?.applied, '#9d0006')
+})
+
+test('randomLibraryColor gives only library colors and never the present one', () => {
+  const random = seeded(11)
+  const applied = new Set(windowLibrary().map((color) => color.applied))
+  let present = windowLibrary()[0].applied
+  for (let i = 0; i < 200; i += 1) {
+    const pick = randomLibraryColor(present, random)
+    assert.ok(applied.has(pick.applied))
+    assert.notEqual(pick.applied, present)
+    present = pick.applied
+  }
+  // The last random() value close to 1 still gives a color.
+  assert.ok(randomLibraryColor(null, () => 0.9999999))
+})
+
+test('library names: colorNameOf, favoriteNameOf, libraryColorOf', () => {
+  const mauve = windowLibrary()[0]
+  assert.equal(libraryColorOf(mauve.applied)?.name, 'Mauve')
+  assert.equal(colorNameOf(mauve.applied, DEFAULT_FAVORITES), 'Catppuccin Mauve')
+  assert.equal(favoriteNameOf(mauve.applied), 'Catppuccin Mauve')
+  // A favorite name comes first, then the preset name.
+  assert.equal(colorNameOf(mauve.applied, [{ name: 'Mine', hex: mauve.applied }]), 'Mine')
+  assert.equal(colorNameOf('#320d9e', DEFAULT_FAVORITES), 'Indigo')
+  assert.equal(favoriteNameOf('#320d9e'), 'Indigo')
+  assert.equal(colorNameOf('#ff6600', DEFAULT_FAVORITES), null)
+  assert.equal(favoriteNameOf('#ff6600'), '#ff6600')
+  // A color is also named by its light or deep value (typed, saved as a favorite, or stored
+  // before D15).
+  assert.equal(libraryColorOf('#cba6f7')?.applied, mauve.applied)
+  assert.equal(libraryColorOf('#8839ef')?.applied, mauve.applied)
+  assert.equal(libraryColorOf('#50fa7b')?.applied, '#008935')
+  assert.equal(libraryColorOf('#008935')?.light, '#50fa7b')
+  assert.equal(colorNameOf('#50fa7b', DEFAULT_FAVORITES), 'Dracula Green')
+  assert.equal(favoriteNameOf('#50fa7b'), 'Dracula Green')
+  assert.equal(colorNameOf('#fe640b', DEFAULT_FAVORITES), 'Catppuccin Peach')
+})
+
+test('randomLibraryColor never gives the present color by its light, deep or applied hex', () => {
+  for (const present of ['#50fa7b', '#008935', '#cba6f7', '#8839ef', frameColor('#8839ef')]) {
+    const name = fullName(libraryColorOf(present)!)
+    for (let i = 0; i < 100; i += 1) {
+      const value = i / 100
+      const pick = randomLibraryColor(present, () => value)
+      assert.notEqual(fullName(pick), name, present)
+    }
+  }
+  assert.equal(windowLibrary().filter((color) => color.applied !== '#008935').length, LIBRARY.length - 1)
+})
+
+test('appliedOfLight maps a library light value to its applied color, and nothing else (D16)', () => {
+  for (const color of windowLibrary()) {
+    const moved = appliedOfLight(color.light)
+    if (color.light === color.applied) {
+      assert.equal(moved, undefined, fullName(color))
+    } else {
+      assert.equal(moved, color.applied, fullName(color))
+    }
+    assert.equal(appliedOfLight(color.applied), undefined, fullName(color))
+  }
+  for (const preset of PRESETS) {
+    assert.equal(appliedOfLight(preset.hex), undefined, preset.name)
+  }
+  assert.equal(appliedOfLight('#ff6600'), undefined)
+  assert.equal(appliedOfLight('#cba6f7'), windowLibrary().find((color) => fullName(color) === 'Catppuccin Mauve')?.applied)
+})

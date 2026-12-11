@@ -1,0 +1,100 @@
+<!doctype html>
+<!--
+  Mock Orca window tinted by Tint. Token values come from src/theme.ts buildAppearance().
+  Query: ?ws=<index 0-3>&mode=<windows|store|gif>
+    windows: 1600x1000, one window with the Tint panel in the right sidebar
+    store:   1600x1000, window beside the panel shot on a dark backdrop
+    gif:     960x600 page (render at device scale 0.8333 for 800x500)
+-->
+<html><head><meta charset="utf-8"><title>Tint mock window</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{overflow:hidden;background:#09090b;font-family:-apple-system,"SF Pro Text","Helvetica Neue",Arial,sans-serif;color:#f0f0f0}
+body{position:relative;width:100%;height:100%}
+.backdrop{position:absolute;inset:0;background:radial-gradient(900px 700px at 40% 55%,var(--glow) 0%,transparent 70%),#09090b;opacity:1}
+.win{position:absolute;border-radius:12px;overflow:hidden;background:#0a0a0a;display:grid;grid-template-rows:40px 1fr 28px;
+  box-shadow:0 40px 90px rgba(0,0,0,.65),0 0 0 1px rgba(255,255,255,.08)}
+.top{background:var(--tab-bar);position:relative;display:flex}
+.top .lead{width:var(--sbw);background:var(--ws);display:flex;align-items:center;padding-left:14px;gap:8px;border-right:1px solid var(--tab-bar)}
+.top .lead b{width:12px;height:12px;border-radius:50%;display:block;background:rgba(255,255,255,.25)}
+.tabs{display:flex;align-items:flex-end;gap:2px;padding-left:8px}
+.tabs span{height:40px;padding:0 18px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--tab-fg);background:var(--tab-bar)}
+.tabs span.on{background:var(--tab-active);color:#fff;box-shadow:inset 0 -2px 0 #fff}
+.tabs svg{width:14px;height:14px;opacity:.8}
+.mid{display:grid;grid-template-columns:var(--sbw) 1fr var(--rsw);min-height:0}
+.side{background:var(--ws);border-right:1px solid var(--tab-bar);padding:12px 10px;display:flex;flex-direction:column;gap:4px;min-height:0}
+.side .h{font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:rgba(240,240,240,.55);padding:4px 8px 8px;display:flex;justify-content:space-between}
+.card{border-radius:8px;padding:9px 10px;display:flex;gap:10px;align-items:flex-start;border:1px solid transparent}
+.card.on{background:var(--ws-active);border-color:var(--tab-bar)}
+.card .dot{width:10px;height:10px;border-radius:50%;margin-top:4px;flex:none}
+.card .t{font-size:13px;font-weight:600;color:#f0f0f0}
+.card .s{font-size:11.5px;color:rgba(240,240,240,.55);margin-top:3px}
+.center{background:#0a0a0a;padding:20px 24px;font:14px/1.8 "SF Mono",Menlo,monospace;color:#a1a1aa;min-width:0;overflow:hidden}
+.center .p{color:#c4b5fd}.center .w{color:#e4e4e7}.center .ok{color:#4ade80}.center .dim{color:#71717a}
+.cur{display:inline-block;width:8px;height:16px;background:#e4e4e7;vertical-align:-3px}
+.right{background:#0a0a0a;border-left:1px solid var(--tab-bar);display:flex;flex-direction:column;min-height:0}
+.right .rh{height:34px;flex:none;display:flex;align-items:center;padding:0 14px;font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:rgba(240,240,240,.6);border-bottom:1px solid #272727}
+.right iframe{border:0;width:340px;flex:1;background:#0a0a0a}
+.bar{background:var(--ws);border-top:1px solid var(--tab-bar);display:flex;align-items:center;padding:0 12px;font-size:12px;gap:16px;color:rgba(240,240,240,.7)}
+.bar .tint{color:#f0f0f0;padding:2px 8px;border-radius:4px;background:rgba(255,255,255,.06)}
+.bar .tint i{font-style:normal;color:var(--accent)}
+.bar .r{margin-left:auto}
+.panelcard{position:absolute;border-radius:12px;overflow:hidden;box-shadow:0 40px 90px rgba(0,0,0,.65),0 0 0 1px rgba(255,255,255,.1);background:#0a0a0a}
+.panelcard iframe{border:0;display:block}
+.caption{position:absolute;font-size:44px;font-weight:700;letter-spacing:-1px}
+.caption small{display:block;font-size:22px;font-weight:500;color:#a1a1aa;letter-spacing:0;margin-top:10px}
+</style></head><body>
+<div class="backdrop"></div>
+<script>
+const WS = [
+  { title: 'api-refactor', sub: 'Rewrite the request layer', name: 'Indigo',
+    t: { bar: '#320d9e', ws: '#2c214d', act: '#402f72', tab: '#5131ad', fg: '#c2b6e2', acc: '#a48cff' } },
+  { title: 'fix-login', sub: 'Session timeout bug', name: 'Crimson',
+    t: { bar: '#9b1c31', ws: '#4c262c', act: '#703640', tab: '#aa3e50', fg: '#e1bbc1', acc: '#f2788c' } },
+  { title: 'docs-update', sub: 'Getting started guide', name: 'Forest',
+    t: { bar: '#2b6a3a', ws: '#2a3d2f', act: '#3d5a44', tab: '#4b8058', fg: '#ccdbd0', acc: '#7fd08f' } },
+  { title: 'new-feature', sub: 'Settings page', name: 'Catppuccin Mauve',
+    t: { bar: '#8737ed', ws: '#462e65', act: '#674396', tab: '#954fef', fg: '#efe5fd', acc: '#cba6f7' } }
+]
+const q = new URLSearchParams(location.search)
+const mode = q.get('mode') || 'windows'
+const ws = WS[Number(q.get('ws') ?? 3)]
+const W = { windows: [1600, 1000], store: [1600, 1000], gif: [960, 600] }[mode]
+document.documentElement.style.width = W[0] + 'px'; document.documentElement.style.height = W[1] + 'px'
+const r = document.documentElement.style
+r.setProperty('--tab-bar', ws.t.bar); r.setProperty('--ws', ws.t.ws); r.setProperty('--ws-active', ws.t.act)
+r.setProperty('--tab-active', ws.t.tab); r.setProperty('--tab-fg', ws.t.fg); r.setProperty('--accent', ws.t.acc)
+r.setProperty('--glow', ws.t.bar + '55')
+r.setProperty('--sbw', mode === 'gif' ? '220px' : '260px')
+r.setProperty('--rsw', mode === 'windows' ? '341px' : '0px')
+
+const termIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17l6-6-6-6M12 19h8"/></svg>'
+const cards = WS.map((w, i) => `<div class="card${w === ws ? ' on' : ''}"><span class="dot" style="background:${w.t.bar}"></span><div><div class="t">${w.title}</div><div class="s">${w.sub}</div></div></div>`).join('')
+const lines = [
+  `<div><span class="p">$</span> <span class="w">git switch ${ws.title}</span></div>`,
+  `<div class="dim">Switched to branch '${ws.title}'</div>`,
+  `<div><span class="p">$</span> <span class="w">npm test</span></div>`,
+  `<div class="ok">✓ 128 passing</div>`,
+  `<div><span class="p">$</span> <span class="w">npm run build</span></div>`,
+  `<div class="ok">✓ built in 1.4s</div>`,
+  `<div><span class="p">$</span> <span class="cur"></span></div>`
+].join('')
+const win = (x, y, w, h) => `<div class="win" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px">
+  <div class="top"><div class="lead"><b></b><b></b><b></b></div><div class="tabs"><span class="on">${termIcon}terminal</span><span>${termIcon}agent</span><span>${termIcon}server</span></div></div>
+  <div class="mid"><div class="side"><div class="h"><span>Workspaces</span><span>+</span></div>${cards}</div>
+    <div class="center">${lines}</div>
+    ${mode === 'windows' ? '<div class="right"><div class="rh">Tint</div><iframe src="panel.html" scrolling="no"></iframe></div>' : ''}</div>
+  <div class="bar"><span>${termIcon.replace('<svg', '<svg width="12" height="12"')} ${ws.title}</span><span class="tint"><i>●</i> ${ws.name}</span><span class="r">UTF-8</span></div>
+</div>`
+let html = ''
+if (mode === 'windows') html = win(40, 40, 1520, 920)
+if (mode === 'gif') html = win(0, 0, 960, 600).replace('class="win" style="', 'class="win" style="border-radius:0;')
+if (mode === 'store') {
+  html = win(60, 140, 1060, 760) +
+    `<div class="panelcard" style="left:1160px;top:70px;width:380px;height:850px"><iframe src="panel.html" scrolling="no" style="width:340px;height:760px;transform:scale(1.1176);transform-origin:0 0"></iframe></div>` +
+    `<div class="caption" style="left:64px;top:44px">Pick a color for this workspace.</div>`
+}
+document.body.insertAdjacentHTML('beforeend', html)
+if (mode === 'gif') document.querySelector('.backdrop').remove()
+</script>
+</body></html>
