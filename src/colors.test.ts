@@ -19,7 +19,7 @@ import {
   shade,
   toOklch
 } from './colors'
-import { LIBRARY, fullName } from './palettes'
+import { LIBRARY } from './palettes'
 
 test('PRESETS has the 8 presets in order', () => {
   assert.deepEqual(
