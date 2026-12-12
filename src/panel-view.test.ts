@@ -348,7 +348,7 @@ test('the Copy message', () => {
 
 test('a favorite name is text: markup characters are escaped', () => {
   const favorites: FavoriteSlot[] = [...DEFAULT_FAVORITES]
-  favorites[0] = { name: '<b>&"x"', hex: '#320d9e' }
+  favorites[0] = { name: '<b>&"x"', hex: '#44419a' }
   const html = markup(view({ ...OCEAN, workspaceName: '<i>ws</i>', favorites }))
   assert.ok(html.includes('&lt;b&gt;&amp;&quot;x&quot;'))
   noMatch(html, /<b>|<i>/)
