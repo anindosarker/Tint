@@ -176,3 +176,29 @@ test('appliedOfLight maps a library light value to its applied color, and nothin
   assert.equal(appliedOfLight('#ff6600'), undefined)
   assert.equal(appliedOfLight('#cba6f7'), windowLibrary().find((color) => fullName(color) === 'Catppuccin Mauve')?.applied)
 })
+
+test('every preset and library color gets the dark active tab, a visible line and passes every checked pair (D21)', () => {
+  // The pairs Orca 1.4.305 checks at 4.5 (CHECKED_PAIRS in src/palettes.ts).
+  const pairs = [
+    ['--tab-inactive', '--tab-inactive-foreground'],
+    ['--tab-inactive', '--tab-active-foreground'],
+    ['--tab-active', '--tab-active-foreground'],
+    ['--worktree-sidebar', '--worktree-sidebar-foreground'],
+    ['--worktree-sidebar-active', '--worktree-sidebar-foreground'],
+    ['--worktree-sidebar-accent', '--worktree-sidebar-accent-foreground']
+  ]
+  const colors = [
+    ...PRESETS.map((preset) => [preset.name, preset.hex]),
+    ...windowLibrary().map((color) => [fullName(color), color.applied])
+  ]
+  assert.equal(colors.length, PRESETS.length + LIBRARY.length)
+  for (const [name, hex] of colors) {
+    const tokens = tokensOf(hex)
+    assert.equal(tokens['--tab-active'], tokens['--background'], `${name} active tab`)
+    assert.ok(contrast(tokens['--tab-active'], tokens['--tab-active-foreground']) >= 4.5, `${name} active text`)
+    assert.ok(contrast(tokens['--tab-active-indicator'], tokens['--tab-active']) >= 3, `${name} line`)
+    for (const [surface, text] of pairs) {
+      assert.ok(contrast(tokens[surface], tokens[text]) >= 4.5, `${name} ${hex} ${surface} ${text}`)
+    }
+  }
+})

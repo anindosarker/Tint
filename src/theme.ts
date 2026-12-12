@@ -23,6 +23,10 @@ const MIN_CONTRAST = 4.5
 const MIN_MUTED_CONTRAST = 3
 /** The contrast the focus ring keeps against the frame surface. */
 const MIN_RING_CONTRAST = 2
+/** The contrast the active tab line keeps against the active tab (D21). */
+const MIN_INDICATOR_CONTRAST = 3
+/** The full-contrast text of the active tab on the center pane color (D21). */
+const ACTIVE_TAB_FOREGROUND = '#ffffff'
 
 /** A white line at `alpha` (0 to 255) over `surface`, as one fixed color. */
 const whiteOver = (surface: string, alpha: number): string => mix(surface, '#ffffff', alpha / 255)
@@ -143,10 +147,32 @@ function frameTokens(color: string): Record<string, string> {
 }
 
 /**
+ * The active tab (D21): the center pane color with white text, so it reads as one surface with
+ * the pane below it, and a line in a light shade of the color (40% toward white, more until it
+ * keeps 3 to 1 against the tab). Orca also checks the active tab text on the inactive tab, so a
+ * pale color that cannot keep white text at 4.5 keeps the old active tab: the color mixed 15%
+ * toward its text (moved back until the text is readable), with that text and line.
+ */
+function activeTabTokens(color: string, ink: string): Record<string, string> {
+  if (contrast(color, ACTIVE_TAB_FOREGROUND) >= MIN_CONTRAST) {
+    return {
+      '--tab-active': BACKGROUND,
+      '--tab-active-foreground': ACTIVE_TAB_FOREGROUND,
+      '--tab-active-indicator': readableMix(color, '#ffffff', 40, 100, [[BACKGROUND, MIN_INDICATOR_CONTRAST]])
+    }
+  }
+  return {
+    '--tab-active': readableMix(color, ink, 15, 0, [[ink, MIN_CONTRAST]]),
+    '--tab-active-foreground': ink,
+    '--tab-active-indicator': ink
+  }
+}
+
+/**
  * The tokens that carry the workspace color `color` (`#rrggbb`). Orca drops a text token and
  * its surface when their contrast is below 4.5, so the spec's mix ratios move only as far as
- * that needs: the inactive tab text toward `readableOn(C)`, the active tab and the active
- * workspace card back toward their surface.
+ * that needs: the inactive tab text toward `readableOn(C)`, the active workspace card back
+ * toward its surface.
  */
 function colorTokens(color: string): Record<string, string> {
   const ink = readableOn(color)
@@ -154,9 +180,7 @@ function colorTokens(color: string): Record<string, string> {
     '--tab-bar': color,
     '--tab-inactive': color,
     '--tab-inactive-foreground': readableMix(color, ink, 70, 100, [[color, MIN_CONTRAST]]),
-    '--tab-active': readableMix(color, ink, 15, 0, [[ink, MIN_CONTRAST]]),
-    '--tab-active-foreground': ink,
-    '--tab-active-indicator': ink,
+    ...activeTabTokens(color, ink),
     ...frameTokens(color),
     '--worktree-sidebar-active-border': color,
     '--sidebar-border': color,
