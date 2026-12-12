@@ -2,8 +2,9 @@
 // palette's official source. `Tint: Random color` picks from it, and the panel shows it by palette.
 // Each color has two variants (D15): `light`, the accent of the palette's dark theme, and `deep`,
 // the same accent of the palette's light theme. The window frame is made from `deep`: first
-// `frameColor` keeps it in the OKLCH lightness band 0.30 to 0.55, then a color still too pale
-// for the window is darkened (HSL lightness, hue and saturation kept) until it fits the frame.
+// `frameColor` puts it in the calm band of D20 (OKLCH lightness 0.40 to 0.50, chroma at most
+// 0.13), or a tuned `frame` value replaces that; then a color still too pale for the window is
+// darkened (HSL lightness, hue and saturation kept) until it fits the frame.
 import { adjustLightness, contrast, frameColor, mix, nameOf, presetOf, readableOn, type FavoriteSlot } from './colors'
 import { buildAppearance } from './theme'
 
@@ -15,9 +16,14 @@ export interface LibraryColor {
   /**
    * The accent of the same name in the palette's light theme, `#rrggbb` in lower case; the
    * window frame is made from it (D15). Solarized has one set, so `deep` is `light`; Nord and
-   * Dracula have no light theme, so `deep` is `frameColor(light)`.
+   * Dracula have no light theme, so `deep` is `frameColor(light)`, or their tuned `frame`.
    */
   readonly deep: string
+  /**
+   * A tuned frame color, `#rrggbb` in lower case, that replaces `frameColor(deep)` when the band
+   * alone fails the judge of D20. Most colors have none.
+   */
+  readonly frame?: string
 }
 
 /** The palettes, in the order the panel shows them. */
@@ -34,13 +40,12 @@ export const PALETTES = [
   'Kanagawa'
 ] as const
 
-/** A color of a palette with no light theme: its deep variant is computed from `light` (D15). */
-const withoutLightTheme = (palette: string, name: string, light: string): LibraryColor => ({
-  palette,
-  name,
-  light,
-  deep: frameColor(light)
-})
+/**
+ * A color of a palette with no light theme: its deep variant is computed from `light` (D15). A
+ * tuned `frame` (D20) is then also its deep variant, since the palette has no official one.
+ */
+const withoutLightTheme = (palette: string, name: string, light: string, frame?: string): LibraryColor =>
+  frame ? { palette, name, light, deep: frame, frame } : { palette, name, light, deep: frameColor(light) }
 
 export const LIBRARY: readonly LibraryColor[] = [
   // Catppuccin: light = Mocha, deep = Latte.
@@ -74,7 +79,8 @@ export const LIBRARY: readonly LibraryColor[] = [
   withoutLightTheme('Dracula', 'Red', '#ff5555'),
   withoutLightTheme('Dracula', 'Orange', '#ffb86c'),
   withoutLightTheme('Dracula', 'Green', '#50fa7b'),
-  withoutLightTheme('Dracula', 'Cyan', '#8be9fd'),
+  // Tuned frame (D20): the band gives Catppuccin Sapphire's #006f80; this is the same hue, a little darker.
+  withoutLightTheme('Dracula', 'Cyan', '#8be9fd', '#006a7b'),
   // Tokyo Night: light = Night, deep = Day.
   // Source: https://raw.githubusercontent.com/folke/tokyonight.nvim/main/extras/lua/tokyonight_night.lua
   // and https://raw.githubusercontent.com/folke/tokyonight.nvim/main/extras/lua/tokyonight_day.lua
@@ -140,7 +146,7 @@ export function fullName(color: LibraryColor): string {
 export const DARKEN_STEP = 0.01
 
 /** The pairs Orca 1.4.305 checks at 4.5; a pair below it loses both tokens. */
-const CHECKED_PAIRS = [
+export const CHECKED_PAIRS = [
   ['--tab-inactive', '--tab-inactive-foreground'],
   ['--tab-inactive', '--tab-active-foreground'],
   ['--tab-active', '--tab-active-foreground'],
@@ -177,7 +183,7 @@ export function windowColor(hex: string): string {
 
 /** A library color with the color Tint applies for it. */
 export interface WindowLibraryColor extends LibraryColor {
-  /** The color Tint applies: `windowColor(frameColor(deep))`. */
+  /** The color Tint applies: `windowColor(frame ?? frameColor(deep))`. */
   readonly applied: string
 }
 
@@ -185,7 +191,7 @@ let computed: readonly WindowLibraryColor[] | null = null
 
 /** The library with the applied color of each entry, in library order. */
 export function windowLibrary(): readonly WindowLibraryColor[] {
-  computed ??= LIBRARY.map((color) => ({ ...color, applied: windowColor(frameColor(color.deep)) }))
+  computed ??= LIBRARY.map((color) => ({ ...color, applied: windowColor(color.frame ?? frameColor(color.deep)) }))
   return computed
 }
 
