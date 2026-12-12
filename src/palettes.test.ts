@@ -228,7 +228,7 @@ test('appliedOfLight maps a library light value to its applied color, and nothin
   assert.equal(appliedOfLight('#cba6f7'), windowLibrary().find((color) => fullName(color) === 'Catppuccin Mauve')?.applied)
 })
 
-test('every preset and library color gets the dark active tab, a visible line and passes every checked pair (D21)', () => {
+test('every preset and library color gets the tinted sidebar shade as active tab, a visible line and passes every checked pair (D24)', () => {
   const colors = [
     ...PRESETS.map((preset) => [preset.name, preset.hex]),
     ...windowLibrary().map((color) => [fullName(color), color.applied])
@@ -236,7 +236,8 @@ test('every preset and library color gets the dark active tab, a visible line an
   assert.equal(colors.length, PRESETS.length + LIBRARY.length)
   for (const [name, hex] of colors) {
     const tokens = tokensOf(hex)
-    assert.equal(tokens['--tab-active'], tokens['--background'], `${name} active tab`)
+    assert.equal(tokens['--tab-active'], tokens['--worktree-sidebar'], `${name} active tab`)
+    assert.ok(contrast(tokens['--tab-active'], '#ffffff') > contrast(hex, '#ffffff'), `${name} active tab darker than inactive`)
     assert.ok(contrast(tokens['--tab-active'], tokens['--tab-active-foreground']) >= 4.5, `${name} active text`)
     assert.ok(contrast(tokens['--tab-active-indicator'], tokens['--tab-active']) >= 3, `${name} line`)
     for (const [surface, text] of CHECKED_PAIRS) {

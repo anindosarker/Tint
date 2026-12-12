@@ -23,9 +23,9 @@ const MIN_CONTRAST = 4.5
 const MIN_MUTED_CONTRAST = 3
 /** The contrast the focus ring keeps against the frame surface. */
 const MIN_RING_CONTRAST = 2
-/** The contrast the active tab line keeps against the active tab (D21). */
+/** The contrast the active tab line keeps against the active tab (D24). */
 const MIN_INDICATOR_CONTRAST = 3
-/** The full-contrast text of the active tab on the center pane color (D21). */
+/** The full-contrast text of the active tab on the tinted frame surface (D24). */
 const ACTIVE_TAB_FOREGROUND = '#ffffff'
 
 /** A white line at `alpha` (0 to 255) over `surface`, as one fixed color. */
@@ -147,18 +147,20 @@ function frameTokens(color: string): Record<string, string> {
 }
 
 /**
- * The active tab (D21): the center pane color with white text, so it reads as one surface with
- * the pane below it, and a line in a light shade of the color (40% toward white, more until it
- * keeps 3 to 1 against the tab). Orca also checks the active tab text on the inactive tab, so a
- * pale color that cannot keep white text at 4.5 keeps the old active tab: the color mixed 15%
- * toward its text (moved back until the text is readable), with that text and line.
+ * The active tab (D24): the dark tinted frame surface of the left sidebar (`--worktree-sidebar`)
+ * with white text, so it stands out from the brighter inactive tabs by its much lower lightness
+ * and stays in the color family, and a line in a light shade of the color (40% toward white,
+ * more until it keeps 3 to 1 against the tab). Orca also checks the active tab text on the
+ * inactive tab, so a pale color that cannot keep white text at 4.5 keeps the old active tab
+ * (D22): the color mixed 15% toward its text (moved back until the text is readable), with that
+ * text and line.
  */
-function activeTabTokens(color: string, ink: string): Record<string, string> {
+function activeTabTokens(color: string, ink: string, surface: string): Record<string, string> {
   if (contrast(color, ACTIVE_TAB_FOREGROUND) >= MIN_CONTRAST) {
     return {
-      '--tab-active': BACKGROUND,
+      '--tab-active': surface,
       '--tab-active-foreground': ACTIVE_TAB_FOREGROUND,
-      '--tab-active-indicator': readableMix(color, '#ffffff', 40, 100, [[BACKGROUND, MIN_INDICATOR_CONTRAST]])
+      '--tab-active-indicator': readableMix(color, '#ffffff', 40, 100, [[surface, MIN_INDICATOR_CONTRAST]])
     }
   }
   return {
@@ -176,12 +178,13 @@ function activeTabTokens(color: string, ink: string): Record<string, string> {
  */
 function colorTokens(color: string): Record<string, string> {
   const ink = readableOn(color)
+  const frame = frameTokens(color)
   return {
     '--tab-bar': color,
     '--tab-inactive': color,
     '--tab-inactive-foreground': readableMix(color, ink, 70, 100, [[color, MIN_CONTRAST]]),
-    ...activeTabTokens(color, ink),
-    ...frameTokens(color),
+    ...activeTabTokens(color, ink, frame['--worktree-sidebar']),
+    ...frame,
     '--worktree-sidebar-active-border': color,
     '--sidebar-border': color,
     '--worktree-sidebar-border': color,

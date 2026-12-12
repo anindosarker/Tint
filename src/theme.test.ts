@@ -106,7 +106,7 @@ test('a color changes exactly the 16 color tokens, with the expected values', ()
     '--tab-bar': '#320d9e',
     '--tab-inactive': '#320d9e',
     '--tab-inactive-foreground': '#c2b6e2',
-    '--tab-active': '#0a0a0a',
+    '--tab-active': '#2c214d',
     '--tab-active-foreground': '#ffffff',
     '--tab-active-indicator': '#846ec5',
     '--worktree-sidebar-active': '#402f72',
@@ -169,29 +169,36 @@ test('every frame token is a fixed hex color for the presets, #ffff00 and #00008
   }
 })
 
-test('the active tab is the center pane color with white text and a light line of the color (D21)', () => {
+test('the active tab is the dark tinted frame surface with white text and a light line of the color (D24)', () => {
   for (const color of PRESETS.map((preset) => preset.hex)) {
     const tokens = tokensOf(buildAppearance(color).app)
-    assert.equal(tokens['--tab-active'], tokens['--background'], `${color} active tab`)
+    assert.equal(tokens['--tab-active'], tokens['--worktree-sidebar'], `${color} active tab`)
+    assert.notEqual(tokens['--tab-active'], tokens['--background'], `${color} not the pane color`)
     assert.equal(tokens['--tab-active-foreground'], '#ffffff', `${color} active text`)
     assert.ok(contrast(tokens['--tab-active'], tokens['--tab-active-foreground']) >= 4.5, `${color} active text`)
     assert.ok(contrast(tokens['--tab-active-indicator'], tokens['--tab-active']) >= 3, `${color} line`)
     // The line is a light shade of the color: lighter than the color, at least 40% toward white.
     assert.ok(contrast(tokens['--tab-active-indicator'], '#ffffff') < contrast(color, '#ffffff'), `${color} line`)
-    // Inactive tabs keep the frame color and their dimmed text.
+    // Inactive tabs keep the brighter frame color and their dimmed text.
     assert.equal(tokens['--tab-inactive'], color, `${color} inactive tab`)
+    assert.ok(contrast(tokens['--tab-active'], '#ffffff') > contrast(color, '#ffffff'), `${color} active tab darker`)
     assert.notEqual(tokens['--tab-inactive-foreground'], tokens['--tab-active-foreground'], `${color} dimmed text`)
   }
-  // Indigo, the darkest preset, keeps 3 to 1 on #0a0a0a already at 40% toward white.
-  assert.equal(tokensOf(buildAppearance('#320d9e').app)['--tab-active-indicator'], mix('#320d9e', '#ffffff', 0.4))
+  // Indigo keeps 3 to 1 on its tinted surface already at 40% toward white.
+  assert.equal(tokensOf(buildAppearance('#44419a').app)['--tab-active-indicator'], mix('#44419a', '#ffffff', 0.4))
+  // A very dark custom color still gets the tinted surface, and the line steps up until it shows.
+  const navy = tokensOf(buildAppearance('#000080').app)
+  assert.equal(navy['--tab-active'], navy['--worktree-sidebar'])
+  assert.ok(contrast(navy['--tab-active-indicator'], navy['--tab-active']) >= 3)
 })
 
-test('a pale color that cannot keep white text keeps the old active tab, and every pair passes', () => {
+test('a pale color that cannot keep white text keeps the old active tab (D22), and every pair passes', () => {
   for (const color of ['#ffff00', '#cba6f7', '#ffffff']) {
     const tokens = tokensOf(buildAppearance(color).app)
     assert.equal(tokens['--tab-active-foreground'], '#000000', color)
     assert.equal(tokens['--tab-active-indicator'], '#000000', color)
     assert.notEqual(tokens['--tab-active'], tokens['--background'], color)
+    assert.notEqual(tokens['--tab-active'], tokens['--worktree-sidebar'], color)
     assert.ok(contrast(tokens['--tab-inactive'], tokens['--tab-active-foreground']) >= 4.5, color)
     assert.ok(contrast(tokens['--tab-active'], tokens['--tab-active-foreground']) >= 4.5, color)
   }
