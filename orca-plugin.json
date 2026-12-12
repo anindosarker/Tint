@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "tint",
   "name": "Tint",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Gives each Orca workspace its own color.",
   "license": "MIT",
   "repository": "https://github.com/anindosarker/Tint",
