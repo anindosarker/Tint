@@ -11,7 +11,7 @@ export const PRESETS: readonly Preset[] = [
   { id: 'indigo', name: 'Indigo', hex: '#320d9e' },
   { id: 'ocean', name: 'Ocean', hex: '#1a6e9c' },
   { id: 'forest', name: 'Forest', hex: '#2b6a3a' },
-  { id: 'plum', name: 'Plum', hex: '#7b2fa8' },
+  { id: 'plum', name: 'Plum', hex: '#753c86' },
   { id: 'rust', name: 'Rust', hex: '#a3431b' },
   { id: 'crimson', name: 'Crimson', hex: '#9b1c31' },
   { id: 'teal', name: 'Teal', hex: '#0b6e6e' },

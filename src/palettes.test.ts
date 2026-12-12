@@ -107,10 +107,43 @@ test('a library color applies its tuned frame, else frameColor(deep); the D3 and
   assert.equal(windowLibrary()[0].applied, frameColor('#8839ef'))
   // A deep value in the lightness band keeps its lightness and loses only chroma (Gruvbox Red faded_red).
   assert.equal(windowLibrary().find((color) => fullName(color) === 'Gruvbox Red')?.applied, '#8b2d25')
-  // Dracula Cyan has a tuned frame: the band alone gives the color of Catppuccin Sapphire.
+  // Dracula Cyan has a tuned frame: the band alone gives the band color of Catppuccin Sapphire.
   const cyan = windowLibrary().find((color) => fullName(color) === 'Dracula Cyan')
   assert.equal(cyan?.applied, '#006a7b')
-  assert.equal(frameColor(cyan!.light), windowLibrary().find((color) => fullName(color) === 'Catppuccin Sapphire')?.applied)
+  const sapphire = windowLibrary().find((color) => fullName(color) === 'Catppuccin Sapphire')
+  assert.equal(frameColor(cyan!.light), frameColor(sapphire!.deep))
+})
+
+test('a tuned frame (D20, judge round 1) is applied as it is and stays calm: OKLCH L 0.40 to 0.60, chroma at most 0.13', () => {
+  const tuned = Object.fromEntries(
+    windowLibrary()
+      .filter((color) => color.frame !== undefined)
+      .map((color) => [fullName(color), color.applied])
+  )
+  assert.deepEqual(tuned, {
+    'Catppuccin Sapphire': '#006787',
+    'Gruvbox Green': '#55660c',
+    'Nord Purple': '#814979',
+    'Dracula Orange': '#995011',
+    'Dracula Cyan': '#006a7b',
+    'Rosé Pine Gold': '#8b6400',
+    'Rosé Pine Rose': '#9c666b',
+    'Rosé Pine Pine': '#1c5979',
+    'Rosé Pine Foam': '#277676',
+    'Rosé Pine Iris': '#715391',
+    'Solarized Orange': '#9c4d11',
+    'Solarized Red': '#99383f',
+    'One Dark Orange': '#964c0f',
+    'One Dark Cyan': '#00707d',
+    'Everforest Green': '#4d6c18',
+    'Kanagawa Sakura Pink': '#90466e',
+    'Kanagawa Autumn Red': '#9c3d3a'
+  })
+  for (const [name, hex] of Object.entries(tuned)) {
+    const [lightness, chroma] = toOklch(hex)
+    assert.ok(lightness >= 0.4 && lightness <= 0.6, `${name} ${hex} L ${lightness}`)
+    assert.ok(chroma <= 0.13, `${name} ${hex} C ${chroma}`)
+  }
 })
 
 /** The angle between two hues, in degrees (0 to 180). */

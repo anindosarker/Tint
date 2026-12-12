@@ -27,7 +27,7 @@ test('PRESETS has the 8 presets in order', () => {
       ['indigo', 'Indigo', '#320d9e'],
       ['ocean', 'Ocean', '#1a6e9c'],
       ['forest', 'Forest', '#2b6a3a'],
-      ['plum', 'Plum', '#7b2fa8'],
+      ['plum', 'Plum', '#753c86'],
       ['rust', 'Rust', '#a3431b'],
       ['crimson', 'Crimson', '#9b1c31'],
       ['teal', 'Teal', '#0b6e6e'],
