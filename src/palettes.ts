@@ -5,7 +5,17 @@
 // `frameColor` puts it in the calm band of D20 (OKLCH lightness 0.40 to 0.50, chroma at most
 // 0.13), or a tuned `frame` value replaces that; then a color still too pale for the window is
 // darkened (HSL lightness, hue and saturation kept) until it fits the frame.
-import { adjustLightness, contrast, frameColor, mix, nameOf, presetOf, readableOn, type FavoriteSlot } from './colors'
+import {
+  adjustLightness,
+  contrast,
+  frameColor,
+  mix,
+  movedPresetOf,
+  nameOf,
+  presetOf,
+  readableOn,
+  type FavoriteSlot
+} from './colors'
 import { buildAppearance } from './theme'
 
 export interface LibraryColor {
@@ -223,6 +233,87 @@ export function appliedOfLight(hex: string): string | undefined {
     return undefined
   }
   return windowLibrary().find((color) => color.light === hex)?.applied
+}
+
+/**
+ * The color Tint 1.0.0 applied for each library color: `windowColor(frameColor(deep))` with the
+ * D15 band (OKLCH lightness 0.30 to 0.55, no chroma cap). Workspaces may still have it saved.
+ */
+export const V1_APPLIED: ReadonlyMap<string, string> = new Map([
+  ['Catppuccin Mauve', '#8737ed'],
+  ['Catppuccin Red', '#d10e39'],
+  ['Catppuccin Peach', '#bc4600'],
+  ['Catppuccin Green', '#248803'],
+  ['Catppuccin Sapphire', '#007f92'],
+  ['Catppuccin Blue', '#1b63f2'],
+  ['Gruvbox Red', '#9d0006'],
+  ['Gruvbox Green', '#79740e'],
+  ['Gruvbox Blue', '#076678'],
+  ['Gruvbox Purple', '#8f3f71'],
+  ['Gruvbox Aqua', '#427b58'],
+  ['Gruvbox Orange', '#af3a03'],
+  ['Nord Frost', '#447a89'],
+  ['Nord Blue', '#51739d'],
+  ['Nord Red', '#ac505a'],
+  ['Nord Orange', '#a15c47'],
+  ['Nord Green', '#627a4c'],
+  ['Nord Purple', '#886481'],
+  ['Dracula Purple', '#8258b9'],
+  ['Dracula Pink', '#b73686'],
+  ['Dracula Red', '#ce1f2d'],
+  ['Dracula Orange', '#a06000'],
+  ['Dracula Green', '#008935'],
+  ['Dracula Cyan', '#0e7f92'],
+  ['Tokyo Night Blue', '#1c6dd8'],
+  ['Tokyo Night Cyan', '#007197'],
+  ['Tokyo Night Magenta', '#8841de'],
+  ['Tokyo Night Red', '#d1004f'],
+  ['Tokyo Night Orange', '#ab5800'],
+  ['Tokyo Night Green', '#587539'],
+  ['Rosé Pine Love', '#a4546c'],
+  ['Rosé Pine Gold', '#9c6200'],
+  ['Rosé Pine Rose', '#a75654'],
+  ['Rosé Pine Pine', '#286983'],
+  ['Rosé Pine Foam', '#3e7c87'],
+  ['Rosé Pine Iris', '#7c6694'],
+  ['Solarized Orange', '#c04102'],
+  ['Solarized Red', '#ce2022'],
+  ['Solarized Magenta', '#c42475'],
+  ['Solarized Violet', '#6367b9'],
+  ['Solarized Blue', '#0077bc'],
+  ['Solarized Cyan', '#00837b'],
+  ['One Dark Red', '#c4382e'],
+  ['One Dark Green', '#338534'],
+  ['One Dark Orange', '#a35e00'],
+  ['One Dark Blue', '#3167e0'],
+  ['One Dark Purple', '#a626a4'],
+  ['One Dark Cyan', '#007aaf'],
+  ['Everforest Red', '#cc272e'],
+  ['Everforest Orange', '#b05300'],
+  ['Everforest Green', '#6b7a00'],
+  ['Everforest Aqua', '#00865f'],
+  ['Everforest Blue', '#177aaa'],
+  ['Everforest Purple', '#b03d8f'],
+  ['Kanagawa Crystal Blue', '#4d699b'],
+  ['Kanagawa Oni Violet', '#624c83'],
+  ['Kanagawa Sakura Pink', '#a7516f'],
+  ['Kanagawa Autumn Red', '#c0394d'],
+  ['Kanagawa Autumn Green', '#627b41'],
+  ['Kanagawa Surimi Orange', '#a95900']
+])
+
+/**
+ * The color a hex saved by Tint 1.0.0 moves to now (D20), or undefined when it stays: the
+ * applied color of 1.0.0 of a library color moves to its applied color now (D16 follows the new
+ * values), and an old preset hex moves to the new hex of that preset.
+ */
+export function calmOf(hex: string): string | undefined {
+  const moved = movedPresetOf(hex)?.hex
+  if (moved) {
+    return moved
+  }
+  const library = windowLibrary().find((color) => V1_APPLIED.get(fullName(color)) === hex)
+  return library && library.applied !== hex ? library.applied : undefined
 }
 
 /** A random library color whose applied color, `light` and `deep` all differ from `exceptHex`. */

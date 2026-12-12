@@ -13,6 +13,7 @@ import {
   nameOf,
   parseFavorites,
   parseHex,
+  movedPresetOf,
   presetOf,
   readableOn,
   shade,
@@ -24,18 +25,27 @@ test('PRESETS has the 8 presets in order', () => {
   assert.deepEqual(
     PRESETS.map((preset) => [preset.id, preset.name, preset.hex]),
     [
-      ['indigo', 'Indigo', '#320d9e'],
+      ['indigo', 'Indigo', '#44419a'],
       ['ocean', 'Ocean', '#1a6e9c'],
       ['forest', 'Forest', '#2b6a3a'],
       ['plum', 'Plum', '#753c86'],
       ['rust', 'Rust', '#a3431b'],
-      ['crimson', 'Crimson', '#9b1c31'],
+      ['crimson', 'Crimson', '#8b2b42'],
       ['teal', 'Teal', '#0b6e6e'],
       ['gold', 'Gold', '#8a6d0b']
     ]
   )
   assert.equal(presetOf('#1a6e9c')?.name, 'Ocean')
   assert.equal(presetOf('#123456'), undefined)
+})
+
+test('movedPresetOf names the preset of an old v1.0.0 hex that the judge failed (D20)', () => {
+  assert.equal(movedPresetOf('#320d9e')?.hex, '#44419a')
+  assert.equal(movedPresetOf('#7b2fa8')?.hex, '#753c86')
+  assert.equal(movedPresetOf('#9b1c31')?.hex, '#8b2b42')
+  assert.equal(movedPresetOf('#44419a'), undefined)
+  assert.equal(movedPresetOf('#1a6e9c'), undefined)
+  assert.equal(movedPresetOf('#123456'), undefined)
 })
 
 test('parseHex accepts #rgb and #rrggbb in any case', () => {

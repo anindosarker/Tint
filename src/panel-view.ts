@@ -14,7 +14,7 @@ import { PALETTES, libraryColorOf, windowLibrary, type WindowLibraryColor } from
 import type { TintState } from './protocol'
 
 /** The picker color when the field and the workspace have no color. */
-export const DEFAULT_PICK = '#320d9e'
+export const DEFAULT_PICK = '#44419a'
 /** How long the Copy message shows, in milliseconds. */
 export const NOTE_MS = 2000
 export const INVALID_HEX = 'Not a hex color. Use #rgb or #rrggbb.'

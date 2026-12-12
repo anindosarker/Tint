@@ -3,7 +3,9 @@ import { DEFAULT_FAVORITES, PRESETS, contrast, frameColor, mix, readableOn, toOk
 import {
   CHECKED_PAIRS,
   LIBRARY,
+  V1_APPLIED,
   appliedOfLight,
+  calmOf,
   PALETTES,
   colorNameOf,
   favoriteNameOf,
@@ -182,8 +184,8 @@ test('library names: colorNameOf, favoriteNameOf, libraryColorOf', () => {
   assert.equal(favoriteNameOf(mauve.applied), 'Catppuccin Mauve')
   // A favorite name comes first, then the preset name.
   assert.equal(colorNameOf(mauve.applied, [{ name: 'Mine', hex: mauve.applied }]), 'Mine')
-  assert.equal(colorNameOf('#320d9e', DEFAULT_FAVORITES), 'Indigo')
-  assert.equal(favoriteNameOf('#320d9e'), 'Indigo')
+  assert.equal(colorNameOf('#44419a', DEFAULT_FAVORITES), 'Indigo')
+  assert.equal(favoriteNameOf('#44419a'), 'Indigo')
   assert.equal(colorNameOf('#ff6600', DEFAULT_FAVORITES), null)
   assert.equal(favoriteNameOf('#ff6600'), '#ff6600')
   // A color is also named by its light or deep value (typed, saved as a favorite, or stored
@@ -241,4 +243,24 @@ test('every preset and library color gets the dark active tab, a visible line an
       assert.ok(contrast(tokens[surface], tokens[text]) >= 4.5, `${name} ${hex} ${surface} ${text}`)
     }
   }
+})
+
+test('calmOf moves a color saved by Tint 1.0.0 to its color now, else undefined (D20)', () => {
+  assert.equal(V1_APPLIED.size, 60)
+  assert.deepEqual([...V1_APPLIED.keys()], LIBRARY.map(fullName))
+  const lights = new Set(LIBRARY.map((color) => color.light))
+  for (const color of windowLibrary()) {
+    const old = V1_APPLIED.get(fullName(color))!
+    // An old applied color is no light value, preset or applied color of another library color.
+    assert.ok(!lights.has(old) && !PRESETS.some((preset) => preset.hex === old), old)
+    assert.ok(windowLibrary().every((other) => other === color || other.applied !== old), old)
+    assert.equal(calmOf(old), old === color.applied ? undefined : color.applied, fullName(color))
+    assert.equal(calmOf(color.applied), undefined, fullName(color))
+  }
+  assert.equal(calmOf('#8737ed'), windowLibrary()[0].applied)
+  assert.equal(calmOf('#320d9e'), '#44419a')
+  assert.equal(calmOf('#9b1c31'), '#8b2b42')
+  assert.equal(calmOf('#7b2fa8'), '#753c86')
+  assert.equal(calmOf('#ff6600'), undefined)
+  assert.equal(calmOf('#44419a'), undefined)
 })

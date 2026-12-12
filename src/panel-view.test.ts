@@ -97,7 +97,7 @@ test('the markup for Ocean shows the workspace, the swatch, 8 favorites and 60 l
   assert.match(html, /<span class="swatch ring" data-swatch="#1a6e9c">/)
   // The Tab stop of the grid is the tile of the workspace color.
   assert.match(withLabel(html, 'Favorite 2: Ocean #1a6e9c'), /tabindex="0"/)
-  assert.match(withLabel(html, 'Favorite 1: Indigo #320d9e'), /tabindex="-1"/)
+  assert.match(withLabel(html, 'Favorite 1: Indigo #44419a'), /tabindex="-1"/)
   assert.match(withLabel(html, `Catppuccin Mauve ${frameColor('#8839ef')}`), /tabindex="0"/)
   assert.ok(!controls(html).some(isDisabled), 'every control works')
 })
@@ -113,7 +113,7 @@ test('a library color of the workspace has the ring and aria-current, and is the
   assert.match(withLabel(html, `Catppuccin Mauve ${frameColor('#8839ef')}`), /tabindex="-1"/)
   assert.equal(controls(html).filter((item) => item.includes('aria-current')).length, 1)
   // No favorite has the color: the first tile is the Tab stop.
-  assert.match(withLabel(html, 'Favorite 1: Indigo #320d9e'), /tabindex="0"/)
+  assert.match(withLabel(html, 'Favorite 1: Indigo #44419a'), /tabindex="0"/)
 })
 
 test('the hero of a library color shows the name, the applied hex and the accent hex', () => {
@@ -197,7 +197,7 @@ test('the custom row: the live preview, Apply, Enter and the picker', () => {
     name: 'tint.set',
     input: { hex: '#123456' }
   })
-  assert.equal(customPickerValue(view(NO_COLOR)), '#320d9e')
+  assert.equal(customPickerValue(view(NO_COLOR)), '#44419a')
 })
 
 test('Edit mode: the form, Use current color, Save, Cancel, × and Reset favorites', () => {
@@ -276,7 +276,7 @@ test('no workspace: the box, every control disabled, no ring', () => {
   assert.deepEqual(all.filter((tag) => !isDisabled(tag)), [])
   noMatch(html, /aria-current|class="[^"]*\bring\b/)
   // The favorites and the library still show their colors.
-  assert.match(html, /data-swatch="#320d9e"/)
+  assert.match(html, /data-swatch="#44419a"/)
   assert.match(html, new RegExp(`data-swatch="${windowLibrary()[0].applied}"`))
   for (const action of [{ type: 'random' }, { type: 'tile', slot: 1 }, { type: 'library', index: 0 }, { type: 'apply' }] as Action[]) {
     assert.equal(press(view(NO_WORKSPACE, { custom: '#123' }), action).request, undefined)
@@ -293,7 +293,7 @@ test('no color: the box, and the color controls disabled', () => {
   }
   assert.match(withLabel(html, 'Save the current color as favorite 8'), /title="Pick a color first"/)
   assert.ok(!isDisabled(withLabel(html, 'random')))
-  assert.ok(!isDisabled(withLabel(html, 'Favorite 1: Indigo #320d9e')))
+  assert.ok(!isDisabled(withLabel(html, 'Favorite 1: Indigo #44419a')))
   noMatch(html, /aria-current|class="[^"]*\bring\b/)
   for (const type of ['darken', 'lighten', 'clear', 'copy'] as const) {
     const outcome = press(view(NO_COLOR), { type })

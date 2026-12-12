@@ -1,7 +1,7 @@
 // Runs src/worker.ts's activate(orca) over a mock host that answers the appearance calls.
 import { assert, hostError, mockHost, mountWorker, test } from 'orca/testing'
 import { DEFAULT_FAVORITES, PRESETS, adjustLightness, contrast, frameColor, mix, readableOn } from './colors'
-import { fullName, windowLibrary } from './palettes'
+import { V1_APPLIED, fullName, windowLibrary } from './palettes'
 import { buildAppearance } from './theme'
 import * as main from './worker'
 
@@ -27,6 +27,8 @@ function workspace(workspaceId?: string, displayName = 'orca-plugin-root'): Cont
 function setup(options: {
   colors?: Record<string, string>
   favorites?: unknown[]
+  /** Other storage keys, for example the move keys `deepColors` and `calmColors`. */
+  keys?: Record<string, unknown>
   initial?: Context | null
   failApply?: (attempt: number) => void
 }) {
@@ -35,7 +37,9 @@ function setup(options: {
   let mounted = false
   const host = mockHost({
     storage: Object.fromEntries(
-      Object.entries({ colors: options.colors, favorites: options.favorites }).filter(([, value]) => value)
+      Object.entries({ ...options.keys, colors: options.colors, favorites: options.favorites }).filter(
+        ([, value]) => value
+      )
     ) as Record<string, never>,
     results: {
       'workspace.readContext': () => options.initial ?? null,
@@ -96,7 +100,7 @@ function lastStatus(host: Host): StatusParams {
 }
 
 test('a workspace with a saved color gets that color, applied at the read revision', async () => {
-  const { host, mount } = setup({ colors: { 'ws-a': '#320d9e' } })
+  const { host, mount } = setup({ colors: { 'ws-a': '#44419a' } })
   const { worker, after } = await mount()
   await worker.emit('workspace.changed', { context: workspace('ws-a') })
   const appearanceCalls = after().filter((call) => call.method.startsWith('appearance.'))
@@ -106,7 +110,7 @@ test('a workspace with a saved color gets that color, applied at the read revisi
   )
   const [apply] = only<ApplyParams>(appearanceCalls, 'appearance.apply')
   assert.equal(apply.expectedRevision, rev(2))
-  assert.equal(tokensOf(apply)['--tab-bar'], '#320d9e')
+  assert.equal(tokensOf(apply)['--tab-bar'], '#44419a')
   assert.deepEqual(lastStatus(host), {
     id: 'color',
     text: '● Indigo',
@@ -119,7 +123,7 @@ test('a workspace with a saved color gets that color, applied at the read revisi
 
 test('no saved color, a null context and no workspace id get the base theme', async () => {
   for (const context of [workspace('ws-b'), null, workspace()]) {
-    const { host, mount } = setup({ colors: { 'ws-a': '#320d9e' }, initial: workspace('ws-a') })
+    const { host, mount } = setup({ colors: { 'ws-a': '#44419a' }, initial: workspace('ws-a') })
     const { worker, after } = await mount()
     await worker.emit('workspace.changed', { context })
     const applies = only<ApplyParams>(after(), 'appearance.apply')
@@ -131,7 +135,7 @@ test('no saved color, a null context and no workspace id get the base theme', as
 })
 
 test('the same appearance twice is applied once', async () => {
-  const { mount } = setup({ colors: { 'ws-a': '#320d9e' } })
+  const { mount } = setup({ colors: { 'ws-a': '#44419a' } })
   const { worker, after } = await mount()
   await worker.emit('workspace.changed', { context: workspace('ws-a') })
   await worker.emit('workspace.changed', { context: workspace('ws-a') })
@@ -144,7 +148,7 @@ test('the same appearance twice is applied once', async () => {
 
 test('a conflict reads the revision again and applies once more', async () => {
   const { mount } = setup({
-    colors: { 'ws-a': '#320d9e' },
+    colors: { 'ws-a': '#44419a' },
     failApply: (attempt) => {
       if (attempt === 1) throw hostError('conflict', 'stale revision')
     }
@@ -163,7 +167,7 @@ test('a conflict reads the revision again and applies once more', async () => {
 
 test('another error writes one log line and the next event still works', async () => {
   const { mount } = setup({
-    colors: { 'ws-a': '#320d9e' },
+    colors: { 'ws-a': '#44419a' },
     failApply: (attempt) => {
       if (attempt === 1) throw hostError('action_failed', 'renderer gone')
     }
@@ -175,7 +179,7 @@ test('another error writes one log line and the next event still works', async (
   await worker.emit('workspace.changed', { context: workspace('ws-a') })
   const applies = only<ApplyParams>(after(), 'appearance.apply')
   assert.equal(applies.length, 2)
-  assert.equal(tokensOf(applies[1])['--tab-bar'], '#320d9e')
+  assert.equal(tokensOf(applies[1])['--tab-bar'], '#44419a')
   assert.equal(worker.logs.length, 1)
   await finish(worker)
 })
@@ -241,11 +245,11 @@ test('every favorite command stores the color of its slot', async () => {
 test('an empty favorite slot changes nothing and says so', async () => {
   const favorites = [...DEFAULT_FAVORITES]
   favorites[3] = null
-  const { host, mount } = setup({ colors: { 'ws-a': '#320d9e' }, initial: workspace('ws-a'), favorites })
+  const { host, mount } = setup({ colors: { 'ws-a': '#44419a' }, initial: workspace('ws-a'), favorites })
   const { worker, after } = await mount()
   const before = worker.posts.length
   assert.equal(await worker.command('tint.favorite.4'), 'Tint: favorite 4 is empty.')
-  assert.deepEqual(host.data().storage.colors, { 'ws-a': '#320d9e' })
+  assert.deepEqual(host.data().storage.colors, { 'ws-a': '#44419a' })
   assert.equal(only(after(), 'appearance.apply').length, 0)
   assert.equal(worker.posts.length, before)
   await finish(worker)
@@ -262,9 +266,9 @@ test('tint.random stores a library color that differs from the present one and t
   ]
   const library = new Map(windowLibrary().map((color) => [color.applied, fullName(color)]))
   const seen = new Set<string>()
-  const { host, mount } = setup({ colors: { 'ws-a': '#320d9e' }, initial: workspace('ws-a') })
+  const { host, mount } = setup({ colors: { 'ws-a': '#44419a' }, initial: workspace('ws-a') })
   const { worker, after } = await mount()
-  let present = '#320d9e'
+  let present = '#44419a'
   for (let i = 0; i < 200; i += 1) {
     const line = await worker.command('tint.random')
     const stored = (host.data().storage.colors as Record<string, string>)['ws-a']
@@ -298,7 +302,7 @@ test('tint.random stores a library color that differs from the present one and t
 
 test('tint.randomFavorite stores a filled slot that differs from the present color', async () => {
   const favorites = [
-    { name: 'Indigo', hex: '#320d9e' },
+    { name: 'Indigo', hex: '#44419a' },
     null,
     { name: 'Orange', hex: '#ff6600' },
     null,
@@ -308,7 +312,7 @@ test('tint.randomFavorite stores a filled slot that differs from the present col
     null
   ]
   for (let i = 0; i < 20; i += 1) {
-    const { host, mount } = setup({ colors: { 'ws-a': '#320d9e' }, initial: workspace('ws-a'), favorites })
+    const { host, mount } = setup({ colors: { 'ws-a': '#44419a' }, initial: workspace('ws-a'), favorites })
     const { worker } = await mount()
     const line = await worker.command('tint.randomFavorite')
     const stored = (host.data().storage.colors as Record<string, string>)['ws-a']
@@ -318,13 +322,13 @@ test('tint.randomFavorite stores a filled slot that differs from the present col
   }
 
   const only1 = setup({
-    colors: { 'ws-a': '#320d9e' },
+    colors: { 'ws-a': '#44419a' },
     initial: workspace('ws-a'),
-    favorites: [{ name: 'Indigo', hex: '#320d9e' }, null, null, null, null, null, null, null]
+    favorites: [{ name: 'Indigo', hex: '#44419a' }, null, null, null, null, null, null, null]
   })
   const { worker, after } = await only1.mount()
   assert.equal(await worker.command('tint.randomFavorite'), 'Tint: no favorite differs from the present color.')
-  assert.deepEqual(only1.host.data().storage.colors, { 'ws-a': '#320d9e' })
+  assert.deepEqual(only1.host.data().storage.colors, { 'ws-a': '#44419a' })
   assert.equal(only(after(), 'appearance.apply').length, 0)
   await finish(worker)
 })
@@ -350,10 +354,10 @@ test('tint.saveFavorite fills the first empty slot, else slot 8', async () => {
 
   const gap = [...DEFAULT_FAVORITES]
   gap[2] = null
-  const preset = setup({ colors: { 'ws-a': '#9b1c31' }, initial: workspace('ws-a'), favorites: gap })
+  const preset = setup({ colors: { 'ws-a': '#8b2b42' }, initial: workspace('ws-a'), favorites: gap })
   const third = await preset.mount()
   assert.equal(await third.worker.command('tint.saveFavorite'), 'Tint: saved Crimson as favorite 3.')
-  assert.deepEqual((preset.host.data().storage.favorites as unknown[])[2], { name: 'Crimson', hex: '#9b1c31' })
+  assert.deepEqual((preset.host.data().storage.favorites as unknown[])[2], { name: 'Crimson', hex: '#8b2b42' })
   await finish(third.worker)
 
   const none = setup({ initial: workspace('ws-a') })
@@ -411,7 +415,7 @@ test('tint.copy answers the hex and changes nothing', async () => {
 
 test('tint.clearAll empties colors and applies the base theme', async () => {
   const { host, mount } = setup({
-    colors: { 'ws-a': '#320d9e', 'ws-b': '#0b6e6e' },
+    colors: { 'ws-a': '#44419a', 'ws-b': '#0b6e6e' },
     initial: workspace('ws-a')
   })
   const { worker, after } = await mount()
@@ -427,7 +431,7 @@ test('tint.clearAll empties colors and applies the base theme', async () => {
 })
 
 test('tint.clearAll empties colors with no active workspace', async () => {
-  const { host, mount } = setup({ colors: { 'ws-a': '#320d9e' }, initial: null })
+  const { host, mount } = setup({ colors: { 'ws-a': '#44419a' }, initial: null })
   const { worker } = await mount()
   assert.equal(await worker.command('tint.clearAll'), 'Tint: every workspace has no color now.')
   assert.deepEqual(host.data().storage.colors, {})
@@ -436,7 +440,7 @@ test('tint.clearAll empties colors with no active workspace', async () => {
 
 test('tint.clear removes the color and applies the base theme', async () => {
   const { host, mount } = setup({
-    colors: { 'ws-a': '#320d9e', 'ws-b': '#0b6e6e' },
+    colors: { 'ws-a': '#44419a', 'ws-b': '#0b6e6e' },
     initial: workspace('ws-a')
   })
   const { worker, after } = await mount()
@@ -462,12 +466,12 @@ test('with no active workspace each command changes nothing', async () => {
     'tint.clear'
   ]
   for (const initial of [null, workspace()]) {
-    const { host, mount } = setup({ colors: { 'ws-a': '#320d9e' }, initial })
+    const { host, mount } = setup({ colors: { 'ws-a': '#44419a' }, initial })
     const { worker, after } = await mount()
     for (const id of ids) {
       assert.equal(await worker.command(id), 'Tint: no workspace is active.')
     }
-    assert.deepEqual(host.data().storage.colors, { 'ws-a': '#320d9e' })
+    assert.deepEqual(host.data().storage.colors, { 'ws-a': '#44419a' })
     assert.equal(only(after(), 'appearance.apply').length, 0)
     await finish(worker)
   }
@@ -475,7 +479,7 @@ test('with no active workspace each command changes nothing', async () => {
 
 test('two conflicts in a row stop after the second apply with one log line', async () => {
   const { mount } = setup({
-    colors: { 'ws-a': '#320d9e' },
+    colors: { 'ws-a': '#44419a' },
     failApply: () => {
       throw hostError('conflict', 'stale revision')
     }
@@ -489,7 +493,7 @@ test('two conflicts in a row stop after the second apply with one log line', asy
 
 test('a failed apply leaves the status bar as it was', async () => {
   const { host, mount } = setup({
-    colors: { 'ws-a': '#320d9e' },
+    colors: { 'ws-a': '#44419a' },
     failApply: () => {
       throw hostError('action_failed', 'renderer gone')
     }
@@ -502,7 +506,7 @@ test('a failed apply leaves the status bar as it was', async () => {
 })
 
 test('an event with the same color updates neither the window nor the status bar', async () => {
-  const { mount } = setup({ colors: { 'ws-a': '#320d9e' } })
+  const { mount } = setup({ colors: { 'ws-a': '#44419a' } })
   const { worker, after } = await mount()
   await worker.emit('workspace.changed', { context: workspace('ws-a') })
   await worker.emit('workspace.changed', { context: workspace('ws-a') })
@@ -531,7 +535,7 @@ test('a command that ends after a switch paints the workspace that is active now
   const command = worker.command('tint.favorite.1')
   await worker.emit('workspace.changed', { context: workspace('ws-b') })
   assert.equal(await command, 'Tint: orca-plugin-root is now Indigo.')
-  assert.deepEqual(host.data().storage.colors, { 'ws-a': '#320d9e', 'ws-b': '#0b6e6e' })
+  assert.deepEqual(host.data().storage.colors, { 'ws-a': '#44419a', 'ws-b': '#0b6e6e' })
   const applies = host.callsOf('appearance.apply') as ApplyParams[]
   assert.equal(tokensOf(applies[applies.length - 1])['--tab-bar'], '#0b6e6e')
   assert.equal(lastStatus(host).text, '● Teal')
@@ -542,7 +546,7 @@ test('a command that ends after a switch paints the workspace that is active now
 // sidebar, D14). The manifest item `color` names this command; the mock host has no click.
 
 test('tint.showPanel toggles the right sidebar with one commands.run call', async () => {
-  const { host, mount } = setup({ colors: { 'ws-a': '#320d9e' }, initial: workspace('ws-a') })
+  const { host, mount } = setup({ colors: { 'ws-a': '#44419a' }, initial: workspace('ws-a') })
   const { worker, after } = await mount()
   assert.equal(await worker.command('tint.showPanel'), undefined)
   assert.deepEqual(only(after(), 'commands.run'), [{ action: 'sidebar.right.toggle' }])
@@ -586,14 +590,14 @@ function changes(posts: readonly Post[]): unknown[] {
 const INDIGO_A = {
   workspaceId: 'ws-a',
   workspaceName: 'orca-plugin-root',
-  color: '#320d9e',
+  color: '#44419a',
   colorName: 'Indigo',
   favorites: DEFAULT_FAVORITES
 }
 const NONE = { workspaceId: null, workspaceName: null, color: null, colorName: null, favorites: DEFAULT_FAVORITES }
 
 test('tint.state answers the color of the active workspace, or no workspace', async () => {
-  const colored = setup({ colors: { 'ws-a': '#320d9e' }, initial: workspace('ws-a') })
+  const colored = setup({ colors: { 'ws-a': '#44419a' }, initial: workspace('ws-a') })
   const a = await colored.mount()
   assert.deepEqual(await a.worker.request('tint.state'), INDIGO_A)
   await finish(a.worker)
@@ -610,7 +614,7 @@ test('tint.state answers the color of the active workspace, or no workspace', as
   await finish(b.worker)
 
   for (const initial of [null, workspace()]) {
-    const empty = setup({ colors: { 'ws-a': '#320d9e' }, initial })
+    const empty = setup({ colors: { 'ws-a': '#44419a' }, initial })
     const c = await empty.mount()
     assert.deepEqual(await c.worker.request('tint.state'), NONE)
     await finish(c.worker)
@@ -699,7 +703,7 @@ test('a saved favorite, preset, custom hex, applied or deep color is applied and
   const favorites = [...DEFAULT_FAVORITES]
   favorites[0] = { name: 'Mine', hex: '#123456' }
   const deep = windowLibrary()[0]
-  const colors = { 'ws-a': '#123456', 'ws-b': '#320d9e', 'ws-c': '#ff6600', 'ws-d': deep.applied, 'ws-e': deep.deep }
+  const colors = { 'ws-a': '#123456', 'ws-b': '#44419a', 'ws-c': '#ff6600', 'ws-d': deep.applied, 'ws-e': deep.deep }
   const { host, mount } = setup({ colors, favorites, initial: workspace('ws-a') })
   const { worker } = await mount()
   assert.deepEqual(host.data().storage.colors, colors)
@@ -713,15 +717,80 @@ test('a saved favorite, preset, custom hex, applied or deep color is applied and
   await finish(worker)
 })
 
+test('a color saved by Tint 1.0.0 moves once to its calm color and keeps its name (D20)', async () => {
+  const mauve = windowLibrary().find((color) => fullName(color) === 'Catppuccin Mauve')!
+  const gold = windowLibrary().find((color) => fullName(color) === 'Rosé Pine Gold')!
+  assert.equal(V1_APPLIED.get('Catppuccin Mauve'), '#8737ed')
+  assert.equal(V1_APPLIED.get('Rosé Pine Gold'), '#9c6200')
+  // An install that made the D16 move already: the calm move has a key of its own.
+  const colors = { 'ws-a': '#8737ed', 'ws-b': '#9c6200', 'ws-c': '#320d9e', 'ws-d': '#9b1c31', 'ws-e': '#ff6600' }
+  const { host, mount } = setup({ colors, keys: { deepColors: true }, initial: workspace('ws-a') })
+  const { worker, after } = await mount()
+  const moved = { 'ws-a': mauve.applied, 'ws-b': gold.applied, 'ws-c': '#44419a', 'ws-d': '#8b2b42', 'ws-e': '#ff6600' }
+  assert.deepEqual(host.data().storage.colors, moved)
+  assert.equal(host.data().storage.calmColors, true)
+  const applies = only<ApplyParams>(host.calls, 'appearance.apply')
+  assert.equal(tokensOf(applies[applies.length - 1])['--tab-bar'], mauve.applied)
+  assert.equal(lastStatus(host).text, '● Catppuccin Mauve')
+  await worker.emit('workspace.changed', { context: workspace('ws-b') })
+  assert.equal(lastStatus(host).text, '● Rosé Pine Gold')
+  await worker.emit('workspace.changed', { context: workspace('ws-c') })
+  assert.equal(lastStatus(host).text, '● Indigo')
+  const sets = host.calls.filter(
+    (call) => call.method === 'storage.set' && (call.params as { key?: string } | undefined)?.key === 'colors'
+  )
+  assert.equal(sets.length, 1, 'the new map is saved once')
+  // After the move, an old value set later is applied and stored as it is.
+  await worker.emit('workspace.changed', { context: workspace('ws-a') })
+  await worker.request('tint.set', { hex: '#8737ed' })
+  assert.equal((host.data().storage.colors as Record<string, string>)['ws-a'], '#8737ed')
+  const last = only<ApplyParams>(after(), 'appearance.apply')
+  assert.equal(tokensOf(last[last.length - 1])['--tab-bar'], '#8737ed')
+  await finish(worker)
+})
+
+test('an unedited old preset favorite slot moves to the new preset hex; an edited slot keeps its value (D20)', async () => {
+  const favorites = [
+    { name: 'Indigo', hex: '#320d9e' },
+    { name: 'Ocean', hex: '#1a6e9c' },
+    { name: 'Forest', hex: '#2b6a3a' },
+    { name: 'Plum', hex: '#7b2fa8' },
+    { name: 'Rust', hex: '#a3431b' },
+    { name: 'My red', hex: '#9b1c31' },
+    null,
+    { name: 'Indigo', hex: '#123456' }
+  ]
+  const { host, mount } = setup({ favorites, initial: workspace('ws-a') })
+  const { worker } = await mount()
+  assert.deepEqual(host.data().storage.favorites, [
+    { name: 'Indigo', hex: '#44419a' },
+    { name: 'Ocean', hex: '#1a6e9c' },
+    { name: 'Forest', hex: '#2b6a3a' },
+    { name: 'Plum', hex: '#753c86' },
+    { name: 'Rust', hex: '#a3431b' },
+    { name: 'My red', hex: '#9b1c31' },
+    null,
+    { name: 'Indigo', hex: '#123456' }
+  ])
+  await finish(worker)
+
+  // Once moved, the favorites are not changed again.
+  const later = setup({ favorites, keys: { calmColors: true }, initial: workspace('ws-a') })
+  const other = await later.mount()
+  assert.deepEqual(later.host.data().storage.favorites, favorites)
+  await finish(other.worker)
+})
+
 test('every library color applied by tint.random keeps the frame color as --tab-bar', async () => {
-  const { host, mount } = setup({ colors: { 'ws-a': '#320d9e' }, initial: workspace('ws-a') })
+  const { host, mount } = setup({ colors: { 'ws-a': '#44419a' }, initial: workspace('ws-a') })
   const { worker, after } = await mount()
   for (let i = 0; i < 60; i += 1) {
     await worker.command('tint.random')
     const stored = (host.data().storage.colors as Record<string, string>)['ws-a']
     const picked = windowLibrary().find((color) => color.applied === stored)
     assert.ok(picked, stored)
-    assert.equal(stored, frameColor(picked.deep))
+    // The applied color: a tuned `frame` (D20) or else the band color of `deep`.
+    assert.equal(stored, picked.applied)
     const applies = only<ApplyParams>(after(), 'appearance.apply')
     assert.equal(tokensOf(applies[applies.length - 1])['--tab-bar'], stored)
     assert.equal(lastStatus(host).text, `● ${fullName(picked)}`)
@@ -730,7 +799,7 @@ test('every library color applied by tint.random keeps the frame color as --tab-
 })
 
 test('tint.set with blue fails with invalid_params and changes nothing', async () => {
-  const { host, mount } = setup({ colors: { 'ws-a': '#320d9e' }, initial: workspace('ws-a') })
+  const { host, mount } = setup({ colors: { 'ws-a': '#44419a' }, initial: workspace('ws-a') })
   const { worker, after } = await mount()
   const before = worker.posts.length
   for (const hex of ['blue', '', '#12345']) {
@@ -739,17 +808,17 @@ test('tint.set with blue fails with invalid_params and changes nothing', async (
       return true
     })
   }
-  assert.deepEqual(host.data().storage.colors, { 'ws-a': '#320d9e' })
+  assert.deepEqual(host.data().storage.colors, { 'ws-a': '#44419a' })
   assert.equal(after().length, 0)
   assert.equal(worker.posts.length, before)
   await finish(worker)
 })
 
 test('tint.random and tint.clear requests do what the commands do', async () => {
-  const { host, mount } = setup({ colors: { 'ws-a': '#320d9e' }, initial: workspace('ws-a') })
+  const { host, mount } = setup({ colors: { 'ws-a': '#44419a' }, initial: workspace('ws-a') })
   const { worker, after } = await mount()
   const random = await worker.request('tint.random')
-  assert.notEqual(random.color, '#320d9e')
+  assert.notEqual(random.color, '#44419a')
   const picked = windowLibrary().find((color) => color.applied === random.color)
   assert.ok(picked, `${random.color} is a library color`)
   assert.equal(random.colorName, fullName(picked))
@@ -793,20 +862,20 @@ test('tint.darken and tint.lighten requests move the color by 10 points, apply i
 })
 
 test('with no active workspace the requests change nothing', async () => {
-  const { host, mount } = setup({ colors: { 'ws-a': '#320d9e' }, initial: null })
+  const { host, mount } = setup({ colors: { 'ws-a': '#44419a' }, initial: null })
   const { worker, after } = await mount()
   assert.deepEqual(await worker.request('tint.set', { hex: '#ff6600' }), NONE)
   assert.deepEqual(await worker.request('tint.random'), NONE)
   assert.deepEqual(await worker.request('tint.clear'), NONE)
   assert.deepEqual(await worker.request('tint.darken'), NONE)
   assert.deepEqual(await worker.request('tint.lighten'), NONE)
-  assert.deepEqual(host.data().storage.colors, { 'ws-a': '#320d9e' })
+  assert.deepEqual(host.data().storage.colors, { 'ws-a': '#44419a' })
   assert.equal(only(after(), 'appearance.apply').length, 0)
   await finish(worker)
 })
 
 test('the command tint.clear posts tint.changed with color null', async () => {
-  const { mount } = setup({ colors: { 'ws-a': '#320d9e' }, initial: workspace('ws-a') })
+  const { mount } = setup({ colors: { 'ws-a': '#44419a' }, initial: workspace('ws-a') })
   const { worker } = await mount()
   const before = worker.posts.length
   await worker.command('tint.clear')
@@ -817,7 +886,7 @@ test('the command tint.clear posts tint.changed with color null', async () => {
 })
 
 test('workspace.changed posts the state of the new workspace once', async () => {
-  const { mount } = setup({ colors: { 'ws-a': '#320d9e' } })
+  const { mount } = setup({ colors: { 'ws-a': '#44419a' } })
   const { worker } = await mount()
   const before = worker.posts.length
   await worker.emit('workspace.changed', { context: workspace('ws-a') })

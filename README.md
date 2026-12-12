@@ -20,12 +20,12 @@ Tint has 8 favorite slots. Each slot holds a name and a color, or is empty. On f
 
 | Slot | Name | Color |
 | --- | --- | --- |
-| 1 | Indigo | `#320d9e` |
+| 1 | Indigo | `#44419a` |
 | 2 | Ocean | `#1a6e9c` |
 | 3 | Forest | `#2b6a3a` |
-| 4 | Plum | `#7b2fa8` |
+| 4 | Plum | `#753c86` |
 | 5 | Rust | `#a3431b` |
-| 6 | Crimson | `#9b1c31` |
+| 6 | Crimson | `#8b2b42` |
 | 7 | Teal | `#0b6e6e` |
 | 8 | Gold | `#8a6d0b` |
 
