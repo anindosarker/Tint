@@ -1,5 +1,5 @@
 // Renders the Tint panel markup (src/panel-view.ts) with fake state to a standalone HTML page (assets/src/panel.html).
-// Run on a copy of src/ whose relative imports carry the .ts extension: node render-panel.ts '#8737ed' 'Catppuccin Mauve' 340 > panel.html
+// Run on a copy of src/ whose relative imports carry the .ts extension: node render-panel.ts '#6c50a3' 'Catppuccin Mauve' 340 > panel.html
 import { CSS, INITIAL, markup } from './panel-view.ts'
 import { DEFAULT_FAVORITES } from './colors.ts'
 import { buildAppearance } from './theme.ts'

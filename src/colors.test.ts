@@ -1,6 +1,9 @@
 import { assert, test } from 'orca/testing'
 import {
   DEFAULT_FAVORITES,
+  FRAME_MAX_CHROMA,
+  FRAME_MAX_LIGHTNESS,
+  FRAME_MIN_LIGHTNESS,
   PRESETS,
   adjustLightness,
   contrast,
@@ -10,29 +13,39 @@ import {
   nameOf,
   parseFavorites,
   parseHex,
+  movedPresetOf,
   presetOf,
   readableOn,
   shade,
   toOklch
 } from './colors'
-import { LIBRARY, fullName } from './palettes'
+import { LIBRARY } from './palettes'
 
 test('PRESETS has the 8 presets in order', () => {
   assert.deepEqual(
     PRESETS.map((preset) => [preset.id, preset.name, preset.hex]),
     [
-      ['indigo', 'Indigo', '#320d9e'],
+      ['indigo', 'Indigo', '#44419a'],
       ['ocean', 'Ocean', '#1a6e9c'],
       ['forest', 'Forest', '#2b6a3a'],
-      ['plum', 'Plum', '#7b2fa8'],
+      ['plum', 'Plum', '#753c86'],
       ['rust', 'Rust', '#a3431b'],
-      ['crimson', 'Crimson', '#9b1c31'],
+      ['crimson', 'Crimson', '#8b2b42'],
       ['teal', 'Teal', '#0b6e6e'],
       ['gold', 'Gold', '#8a6d0b']
     ]
   )
   assert.equal(presetOf('#1a6e9c')?.name, 'Ocean')
   assert.equal(presetOf('#123456'), undefined)
+})
+
+test('movedPresetOf names the preset of an old v1.0.0 hex that the judge failed (D20)', () => {
+  assert.equal(movedPresetOf('#320d9e')?.hex, '#44419a')
+  assert.equal(movedPresetOf('#7b2fa8')?.hex, '#753c86')
+  assert.equal(movedPresetOf('#9b1c31')?.hex, '#8b2b42')
+  assert.equal(movedPresetOf('#44419a'), undefined)
+  assert.equal(movedPresetOf('#1a6e9c'), undefined)
+  assert.equal(movedPresetOf('#123456'), undefined)
 })
 
 test('parseHex accepts #rgb and #rrggbb in any case', () => {
@@ -105,34 +118,48 @@ test('nameOf names a color by the first favorite, then the preset', () => {
 /** The angle between two hues, in degrees (0 to 180). */
 const hueGap = (a: number, b: number): number => Math.abs(((a - b + 540) % 360) - 180)
 
-test('frameColor keeps OKLCH lightness 0.30 to 0.55 and the hue (D15)', () => {
-  const inputs = [...LIBRARY.flatMap((color) => [color.light, color.deep]), '#ffffff', '#000000']
+test('frameColor puts every color in the calm band: OKLCH L 0.40 to 0.50, chroma at most 0.13, hue kept (D20)', () => {
+  assert.equal(FRAME_MIN_LIGHTNESS, 0.4)
+  assert.equal(FRAME_MAX_LIGHTNESS, 0.5)
+  assert.equal(FRAME_MAX_CHROMA, 0.13)
+  const inputs = [
+    ...LIBRARY.flatMap((color) => [color.light, color.deep]),
+    ...PRESETS.map((preset) => preset.hex),
+    '#ffffff',
+    '#000000',
+    '#ff0000',
+    '#00ff00',
+    '#0000ff',
+    '#ffff00'
+  ]
   for (const hex of inputs) {
     const framed = frameColor(hex)
     assert.match(framed, /^#[0-9a-f]{6}$/)
     const [lightness, chroma, hue] = toOklch(framed)
-    assert.ok(lightness >= 0.3 && lightness <= 0.55, `${hex} gives ${framed}, L ${lightness}`)
+    assert.ok(lightness >= 0.4 && lightness <= 0.5, `${hex} gives ${framed}, L ${lightness}`)
+    assert.ok(chroma <= 0.13, `${hex} gives ${framed}, C ${chroma}`)
     const [, sourceChroma, sourceHue] = toOklch(hex)
     // White and black have no hue; every other color keeps its hue within 2 degrees.
     if (sourceChroma > 0.02 && chroma > 0.02) {
       assert.ok(hueGap(hue, sourceHue) <= 2, `${hex} gives ${framed}, hue ${sourceHue} to ${hue}`)
     }
+    // A framed color is in the band, so a second pass keeps it.
+    assert.equal(frameColor(framed), framed, hex)
   }
-  for (const color of LIBRARY) {
-    assert.ok(toOklch(frameColor(color.deep))[0] <= 0.55, fullName(color))
-  }
-  assert.equal(frameColor('#ffffff'), '#717171')
-  assert.equal(frameColor('#000000'), '#2e2e2e')
+  assert.equal(frameColor('#ffffff'), '#636363')
+  assert.equal(frameColor('#000000'), '#484848')
 })
 
-test('frameColor returns a color in the band unchanged, lower case and parsed', () => {
-  for (const hex of ['#9d0006', '#320d9e', '#1a6e9c', '#076678', '#624c83']) {
-    const lightness = toOklch(hex)[0]
-    assert.ok(lightness >= 0.3 && lightness <= 0.55, hex)
+test('frameColor keeps a calm color, caps a vivid one and parses the input', () => {
+  for (const hex of ['#076678', '#624c83', '#8f3f71', '#356c7a']) {
+    const [lightness, chroma] = toOklch(hex)
+    assert.ok(lightness >= 0.4 && lightness <= 0.5 && chroma <= 0.13, hex)
     assert.equal(frameColor(hex), hex)
   }
-  assert.equal(frameColor('9D0006'), '#9d0006')
-  assert.equal(frameColor('#8839ef'), '#8737ed')
+  // Gruvbox faded_red is in the lightness band but too vivid: only its chroma comes down.
+  assert.equal(frameColor('#9d0006'), '#8b2d25')
+  assert.equal(frameColor('9D0006'), '#8b2d25')
+  assert.equal(frameColor('#8839ef'), '#6c50a3')
   assert.throws(() => frameColor('blue'))
 })
 

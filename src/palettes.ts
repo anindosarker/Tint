@@ -2,9 +2,20 @@
 // palette's official source. `Tint: Random color` picks from it, and the panel shows it by palette.
 // Each color has two variants (D15): `light`, the accent of the palette's dark theme, and `deep`,
 // the same accent of the palette's light theme. The window frame is made from `deep`: first
-// `frameColor` keeps it in the OKLCH lightness band 0.30 to 0.55, then a color still too pale
-// for the window is darkened (HSL lightness, hue and saturation kept) until it fits the frame.
-import { adjustLightness, contrast, frameColor, mix, nameOf, presetOf, readableOn, type FavoriteSlot } from './colors'
+// `frameColor` puts it in the calm band of D20 (OKLCH lightness 0.40 to 0.50, chroma at most
+// 0.13), or a tuned `frame` value replaces that; then a color still too pale for the window is
+// darkened (HSL lightness, hue and saturation kept) until it fits the frame.
+import {
+  adjustLightness,
+  contrast,
+  frameColor,
+  mix,
+  movedPresetOf,
+  nameOf,
+  presetOf,
+  readableOn,
+  type FavoriteSlot
+} from './colors'
 import { buildAppearance } from './theme'
 
 export interface LibraryColor {
@@ -15,9 +26,14 @@ export interface LibraryColor {
   /**
    * The accent of the same name in the palette's light theme, `#rrggbb` in lower case; the
    * window frame is made from it (D15). Solarized has one set, so `deep` is `light`; Nord and
-   * Dracula have no light theme, so `deep` is `frameColor(light)`.
+   * Dracula have no light theme, so `deep` is `frameColor(light)`, or their tuned `frame`.
    */
   readonly deep: string
+  /**
+   * A tuned frame color, `#rrggbb` in lower case, that replaces `frameColor(deep)` when the band
+   * alone fails the judge of D20. Most colors have none.
+   */
+  readonly frame?: string
 }
 
 /** The palettes, in the order the panel shows them. */
@@ -34,13 +50,12 @@ export const PALETTES = [
   'Kanagawa'
 ] as const
 
-/** A color of a palette with no light theme: its deep variant is computed from `light` (D15). */
-const withoutLightTheme = (palette: string, name: string, light: string): LibraryColor => ({
-  palette,
-  name,
-  light,
-  deep: frameColor(light)
-})
+/**
+ * A color of a palette with no light theme: its deep variant is computed from `light` (D15). A
+ * tuned `frame` (D20) is then also its deep variant, since the palette has no official one.
+ */
+const withoutLightTheme = (palette: string, name: string, light: string, frame?: string): LibraryColor =>
+  frame ? { palette, name, light, deep: frame, frame } : { palette, name, light, deep: frameColor(light) }
 
 export const LIBRARY: readonly LibraryColor[] = [
   // Catppuccin: light = Mocha, deep = Latte.
@@ -49,12 +64,12 @@ export const LIBRARY: readonly LibraryColor[] = [
   { palette: 'Catppuccin', name: 'Red', light: '#f38ba8', deep: '#d20f39' },
   { palette: 'Catppuccin', name: 'Peach', light: '#fab387', deep: '#fe640b' },
   { palette: 'Catppuccin', name: 'Green', light: '#a6e3a1', deep: '#40a02b' },
-  { palette: 'Catppuccin', name: 'Sapphire', light: '#74c7ec', deep: '#209fb5' },
+  { palette: 'Catppuccin', name: 'Sapphire', light: '#74c7ec', deep: '#209fb5', frame: '#006787' },
   { palette: 'Catppuccin', name: 'Blue', light: '#89b4fa', deep: '#1e66f5' },
   // Gruvbox: light = dark theme neutral_*, deep = light theme faded_*.
   // Source: https://raw.githubusercontent.com/morhetz/gruvbox/master/colors/gruvbox.vim
   { palette: 'Gruvbox', name: 'Red', light: '#cc241d', deep: '#9d0006' },
-  { palette: 'Gruvbox', name: 'Green', light: '#98971a', deep: '#79740e' },
+  { palette: 'Gruvbox', name: 'Green', light: '#98971a', deep: '#79740e', frame: '#55660c' },
   { palette: 'Gruvbox', name: 'Blue', light: '#458588', deep: '#076678' },
   { palette: 'Gruvbox', name: 'Purple', light: '#b16286', deep: '#8f3f71' },
   { palette: 'Gruvbox', name: 'Aqua', light: '#689d6a', deep: '#427b58' },
@@ -66,15 +81,17 @@ export const LIBRARY: readonly LibraryColor[] = [
   withoutLightTheme('Nord', 'Red', '#bf616a'),
   withoutLightTheme('Nord', 'Orange', '#d08770'),
   withoutLightTheme('Nord', 'Green', '#a3be8c'),
-  withoutLightTheme('Nord', 'Purple', '#b48ead'),
+  withoutLightTheme('Nord', 'Purple', '#b48ead', '#814979'),
   // Dracula: no light theme, deep computed.
   // Source: https://raw.githubusercontent.com/dracula/dracula-theme/master/README.md
   withoutLightTheme('Dracula', 'Purple', '#bd93f9'),
   withoutLightTheme('Dracula', 'Pink', '#ff79c6'),
   withoutLightTheme('Dracula', 'Red', '#ff5555'),
-  withoutLightTheme('Dracula', 'Orange', '#ffb86c'),
+  withoutLightTheme('Dracula', 'Orange', '#ffb86c', '#995011'),
   withoutLightTheme('Dracula', 'Green', '#50fa7b'),
-  withoutLightTheme('Dracula', 'Cyan', '#8be9fd'),
+  // Tuned frame (D20): the band gives #006f80, the band color of Catppuccin Sapphire too; this is the
+  // same hue, a little darker.
+  withoutLightTheme('Dracula', 'Cyan', '#8be9fd', '#006a7b'),
   // Tokyo Night: light = Night, deep = Day.
   // Source: https://raw.githubusercontent.com/folke/tokyonight.nvim/main/extras/lua/tokyonight_night.lua
   // and https://raw.githubusercontent.com/folke/tokyonight.nvim/main/extras/lua/tokyonight_day.lua
@@ -87,15 +104,15 @@ export const LIBRARY: readonly LibraryColor[] = [
   // Rosé Pine: light = main, deep = Dawn.
   // Source: https://raw.githubusercontent.com/rose-pine/neovim/main/lua/rose-pine/palette.lua
   { palette: 'Rosé Pine', name: 'Love', light: '#eb6f92', deep: '#b4637a' },
-  { palette: 'Rosé Pine', name: 'Gold', light: '#f6c177', deep: '#ea9d34' },
-  { palette: 'Rosé Pine', name: 'Rose', light: '#ebbcba', deep: '#d7827e' },
-  { palette: 'Rosé Pine', name: 'Pine', light: '#31748f', deep: '#286983' },
-  { palette: 'Rosé Pine', name: 'Foam', light: '#9ccfd8', deep: '#56949f' },
-  { palette: 'Rosé Pine', name: 'Iris', light: '#c4a7e7', deep: '#907aa9' },
+  { palette: 'Rosé Pine', name: 'Gold', light: '#f6c177', deep: '#ea9d34', frame: '#8b6400' },
+  { palette: 'Rosé Pine', name: 'Rose', light: '#ebbcba', deep: '#d7827e', frame: '#9c666b' },
+  { palette: 'Rosé Pine', name: 'Pine', light: '#31748f', deep: '#286983', frame: '#1c5979' },
+  { palette: 'Rosé Pine', name: 'Foam', light: '#9ccfd8', deep: '#56949f', frame: '#277676' },
+  { palette: 'Rosé Pine', name: 'Iris', light: '#c4a7e7', deep: '#907aa9', frame: '#715391' },
   // Solarized: one set of accents for both themes, so deep = light.
   // Source: https://raw.githubusercontent.com/altercation/solarized/master/README.md
-  { palette: 'Solarized', name: 'Orange', light: '#cb4b16', deep: '#cb4b16' },
-  { palette: 'Solarized', name: 'Red', light: '#dc322f', deep: '#dc322f' },
+  { palette: 'Solarized', name: 'Orange', light: '#cb4b16', deep: '#cb4b16', frame: '#9c4d11' },
+  { palette: 'Solarized', name: 'Red', light: '#dc322f', deep: '#dc322f', frame: '#99383f' },
   { palette: 'Solarized', name: 'Magenta', light: '#d33682', deep: '#d33682' },
   { palette: 'Solarized', name: 'Violet', light: '#6c71c4', deep: '#6c71c4' },
   { palette: 'Solarized', name: 'Blue', light: '#268bd2', deep: '#268bd2' },
@@ -106,15 +123,15 @@ export const LIBRARY: readonly LibraryColor[] = [
   // and https://raw.githubusercontent.com/atom/atom/master/packages/one-light-syntax/styles/colors.less
   { palette: 'One Dark', name: 'Red', light: '#e06c75', deep: '#e45649' },
   { palette: 'One Dark', name: 'Green', light: '#98c379', deep: '#50a14f' },
-  { palette: 'One Dark', name: 'Orange', light: '#d19a66', deep: '#b76b01' },
+  { palette: 'One Dark', name: 'Orange', light: '#d19a66', deep: '#b76b01', frame: '#964c0f' },
   { palette: 'One Dark', name: 'Blue', light: '#61afef', deep: '#4078f2' },
   { palette: 'One Dark', name: 'Purple', light: '#c678dd', deep: '#a626a4' },
-  { palette: 'One Dark', name: 'Cyan', light: '#56b6c2', deep: '#0184bc' },
+  { palette: 'One Dark', name: 'Cyan', light: '#56b6c2', deep: '#0184bc', frame: '#00707d' },
   // Everforest: light = dark theme, deep = light theme (the accents are the same for every contrast).
   // Source: https://raw.githubusercontent.com/sainnhe/everforest/master/autoload/everforest.vim
   { palette: 'Everforest', name: 'Red', light: '#e67e80', deep: '#f85552' },
   { palette: 'Everforest', name: 'Orange', light: '#e69875', deep: '#f57d26' },
-  { palette: 'Everforest', name: 'Green', light: '#a7c080', deep: '#8da101' },
+  { palette: 'Everforest', name: 'Green', light: '#a7c080', deep: '#8da101', frame: '#4d6c18' },
   { palette: 'Everforest', name: 'Aqua', light: '#83c092', deep: '#35a77c' },
   { palette: 'Everforest', name: 'Blue', light: '#7fbbb3', deep: '#3a94c5' },
   { palette: 'Everforest', name: 'Purple', light: '#d699b6', deep: '#df69ba' },
@@ -125,8 +142,8 @@ export const LIBRARY: readonly LibraryColor[] = [
   // and https://raw.githubusercontent.com/rebelot/kanagawa.nvim/master/lua/kanagawa/themes.lua
   { palette: 'Kanagawa', name: 'Crystal Blue', light: '#7e9cd8', deep: '#4d699b' },
   { palette: 'Kanagawa', name: 'Oni Violet', light: '#957fb8', deep: '#624c83' },
-  { palette: 'Kanagawa', name: 'Sakura Pink', light: '#d27e99', deep: '#b35b79' },
-  { palette: 'Kanagawa', name: 'Autumn Red', light: '#c34043', deep: '#c84053' },
+  { palette: 'Kanagawa', name: 'Sakura Pink', light: '#d27e99', deep: '#b35b79', frame: '#90466e' },
+  { palette: 'Kanagawa', name: 'Autumn Red', light: '#c34043', deep: '#c84053', frame: '#9c3d3a' },
   { palette: 'Kanagawa', name: 'Autumn Green', light: '#76946a', deep: '#6f894e' },
   { palette: 'Kanagawa', name: 'Surimi Orange', light: '#ffa066', deep: '#cc6d00' }
 ]
@@ -140,7 +157,7 @@ export function fullName(color: LibraryColor): string {
 export const DARKEN_STEP = 0.01
 
 /** The pairs Orca 1.4.305 checks at 4.5; a pair below it loses both tokens. */
-const CHECKED_PAIRS = [
+export const CHECKED_PAIRS = [
   ['--tab-inactive', '--tab-inactive-foreground'],
   ['--tab-inactive', '--tab-active-foreground'],
   ['--tab-active', '--tab-active-foreground'],
@@ -177,7 +194,7 @@ export function windowColor(hex: string): string {
 
 /** A library color with the color Tint applies for it. */
 export interface WindowLibraryColor extends LibraryColor {
-  /** The color Tint applies: `windowColor(frameColor(deep))`. */
+  /** The color Tint applies: `windowColor(frame ?? frameColor(deep))`. */
   readonly applied: string
 }
 
@@ -185,7 +202,7 @@ let computed: readonly WindowLibraryColor[] | null = null
 
 /** The library with the applied color of each entry, in library order. */
 export function windowLibrary(): readonly WindowLibraryColor[] {
-  computed ??= LIBRARY.map((color) => ({ ...color, applied: windowColor(frameColor(color.deep)) }))
+  computed ??= LIBRARY.map((color) => ({ ...color, applied: windowColor(color.frame ?? frameColor(color.deep)) }))
   return computed
 }
 
@@ -216,6 +233,87 @@ export function appliedOfLight(hex: string): string | undefined {
     return undefined
   }
   return windowLibrary().find((color) => color.light === hex)?.applied
+}
+
+/**
+ * The color Tint 1.0.0 applied for each library color: `windowColor(frameColor(deep))` with the
+ * D15 band (OKLCH lightness 0.30 to 0.55, no chroma cap). Workspaces may still have it saved.
+ */
+export const V1_APPLIED: ReadonlyMap<string, string> = new Map([
+  ['Catppuccin Mauve', '#8737ed'],
+  ['Catppuccin Red', '#d10e39'],
+  ['Catppuccin Peach', '#bc4600'],
+  ['Catppuccin Green', '#248803'],
+  ['Catppuccin Sapphire', '#007f92'],
+  ['Catppuccin Blue', '#1b63f2'],
+  ['Gruvbox Red', '#9d0006'],
+  ['Gruvbox Green', '#79740e'],
+  ['Gruvbox Blue', '#076678'],
+  ['Gruvbox Purple', '#8f3f71'],
+  ['Gruvbox Aqua', '#427b58'],
+  ['Gruvbox Orange', '#af3a03'],
+  ['Nord Frost', '#447a89'],
+  ['Nord Blue', '#51739d'],
+  ['Nord Red', '#ac505a'],
+  ['Nord Orange', '#a15c47'],
+  ['Nord Green', '#627a4c'],
+  ['Nord Purple', '#886481'],
+  ['Dracula Purple', '#8258b9'],
+  ['Dracula Pink', '#b73686'],
+  ['Dracula Red', '#ce1f2d'],
+  ['Dracula Orange', '#a06000'],
+  ['Dracula Green', '#008935'],
+  ['Dracula Cyan', '#0e7f92'],
+  ['Tokyo Night Blue', '#1c6dd8'],
+  ['Tokyo Night Cyan', '#007197'],
+  ['Tokyo Night Magenta', '#8841de'],
+  ['Tokyo Night Red', '#d1004f'],
+  ['Tokyo Night Orange', '#ab5800'],
+  ['Tokyo Night Green', '#587539'],
+  ['Rosé Pine Love', '#a4546c'],
+  ['Rosé Pine Gold', '#9c6200'],
+  ['Rosé Pine Rose', '#a75654'],
+  ['Rosé Pine Pine', '#286983'],
+  ['Rosé Pine Foam', '#3e7c87'],
+  ['Rosé Pine Iris', '#7c6694'],
+  ['Solarized Orange', '#c04102'],
+  ['Solarized Red', '#ce2022'],
+  ['Solarized Magenta', '#c42475'],
+  ['Solarized Violet', '#6367b9'],
+  ['Solarized Blue', '#0077bc'],
+  ['Solarized Cyan', '#00837b'],
+  ['One Dark Red', '#c4382e'],
+  ['One Dark Green', '#338534'],
+  ['One Dark Orange', '#a35e00'],
+  ['One Dark Blue', '#3167e0'],
+  ['One Dark Purple', '#a626a4'],
+  ['One Dark Cyan', '#007aaf'],
+  ['Everforest Red', '#cc272e'],
+  ['Everforest Orange', '#b05300'],
+  ['Everforest Green', '#6b7a00'],
+  ['Everforest Aqua', '#00865f'],
+  ['Everforest Blue', '#177aaa'],
+  ['Everforest Purple', '#b03d8f'],
+  ['Kanagawa Crystal Blue', '#4d699b'],
+  ['Kanagawa Oni Violet', '#624c83'],
+  ['Kanagawa Sakura Pink', '#a7516f'],
+  ['Kanagawa Autumn Red', '#c0394d'],
+  ['Kanagawa Autumn Green', '#627b41'],
+  ['Kanagawa Surimi Orange', '#a95900']
+])
+
+/**
+ * The color a hex saved by Tint 1.0.0 moves to now (D20), or undefined when it stays: the
+ * applied color of 1.0.0 of a library color moves to its applied color now (D16 follows the new
+ * values), and an old preset hex moves to the new hex of that preset.
+ */
+export function calmOf(hex: string): string | undefined {
+  const moved = movedPresetOf(hex)?.hex
+  if (moved) {
+    return moved
+  }
+  const library = windowLibrary().find((color) => V1_APPLIED.get(fullName(color)) === hex)
+  return library && library.applied !== hex ? library.applied : undefined
 }
 
 /** A random library color whose applied color, `light` and `deep` all differ from `exceptHex`. */

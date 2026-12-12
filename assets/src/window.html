@@ -19,7 +19,7 @@ body{position:relative;width:100%;height:100%}
 .top .lead b{width:12px;height:12px;border-radius:50%;display:block;background:rgba(255,255,255,.25)}
 .tabs{display:flex;align-items:flex-end;gap:2px;padding-left:8px}
 .tabs span{height:40px;padding:0 18px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--tab-fg);background:var(--tab-bar)}
-.tabs span.on{background:var(--tab-active);color:#fff;box-shadow:inset 0 -2px 0 #fff}
+.tabs span.on{background:var(--tab-active);color:var(--tab-active-foreground);box-shadow:inset 0 -2px 0 var(--tab-active-indicator)}
 .tabs svg{width:14px;height:14px;opacity:.8}
 .mid{display:grid;grid-template-columns:var(--sbw) 1fr var(--rsw);min-height:0}
 .side{background:var(--ws);border-right:1px solid var(--tab-bar);padding:12px 10px;display:flex;flex-direction:column;gap:4px;min-height:0}
@@ -37,7 +37,7 @@ body{position:relative;width:100%;height:100%}
 .right iframe{border:0;width:340px;flex:1;background:#0a0a0a}
 .bar{background:var(--ws);border-top:1px solid var(--tab-bar);display:flex;align-items:center;padding:0 12px;font-size:12px;gap:16px;color:rgba(240,240,240,.7)}
 .bar .tint{color:#f0f0f0;padding:2px 8px;border-radius:4px;background:rgba(255,255,255,.06)}
-.bar .tint i{font-style:normal;color:var(--accent)}
+.bar .tint i{font-style:normal;color:var(--tab-active-indicator)}
 .bar .r{margin-left:auto}
 .panelcard{position:absolute;border-radius:12px;overflow:hidden;box-shadow:0 40px 90px rgba(0,0,0,.65),0 0 0 1px rgba(255,255,255,.1);background:#0a0a0a}
 .panelcard iframe{border:0;display:block}
@@ -48,13 +48,13 @@ body{position:relative;width:100%;height:100%}
 <script>
 const WS = [
   { title: 'api-refactor', sub: 'Rewrite the request layer', name: 'Indigo',
-    t: { bar: '#320d9e', ws: '#2c214d', act: '#402f72', tab: '#5131ad', fg: '#c2b6e2', acc: '#a48cff' } },
+    t: { bar: '#44419a', ws: '#32314c', act: '#494770', tab: '#0a0a0a', tabFg: '#ffffff', ind: '#8f8dc2', fg: '#c7c6e1' } },
   { title: 'fix-login', sub: 'Session timeout bug', name: 'Crimson',
-    t: { bar: '#9b1c31', ws: '#4c262c', act: '#703640', tab: '#aa3e50', fg: '#e1bbc1', acc: '#f2788c' } },
+    t: { bar: '#8b2b42', ws: '#472a31', act: '#693d47', tab: '#0a0a0a', tabFg: '#ffffff', ind: '#b9808e', fg: '#dcbfc6' } },
   { title: 'docs-update', sub: 'Getting started guide', name: 'Forest',
-    t: { bar: '#2b6a3a', ws: '#2a3d2f', act: '#3d5a44', tab: '#4b8058', fg: '#ccdbd0', acc: '#7fd08f' } },
+    t: { bar: '#2b6a3a', ws: '#2a3d2f', act: '#3d5a44', tab: '#0a0a0a', tabFg: '#ffffff', ind: '#80a689', fg: '#ccdbd0' } },
   { title: 'new-feature', sub: 'Settings page', name: 'Catppuccin Mauve',
-    t: { bar: '#8737ed', ws: '#462e65', act: '#674396', tab: '#954fef', fg: '#efe5fd', acc: '#cba6f7' } }
+    t: { bar: '#6c50a3', ws: '#3e354e', act: '#5b4e74', tab: '#0a0a0a', tabFg: '#ffffff', ind: '#a796c8', fg: '#ddd7ea' } }
 ]
 const q = new URLSearchParams(location.search)
 const mode = q.get('mode') || 'windows'
@@ -63,7 +63,8 @@ const W = { windows: [1600, 1000], store: [1600, 1000], gif: [960, 600] }[mode]
 document.documentElement.style.width = W[0] + 'px'; document.documentElement.style.height = W[1] + 'px'
 const r = document.documentElement.style
 r.setProperty('--tab-bar', ws.t.bar); r.setProperty('--ws', ws.t.ws); r.setProperty('--ws-active', ws.t.act)
-r.setProperty('--tab-active', ws.t.tab); r.setProperty('--tab-fg', ws.t.fg); r.setProperty('--accent', ws.t.acc)
+r.setProperty('--tab-active', ws.t.tab); r.setProperty('--tab-active-foreground', ws.t.tabFg); r.setProperty('--tab-active-indicator', ws.t.ind)
+r.setProperty('--tab-fg', ws.t.fg)
 r.setProperty('--glow', ws.t.bar + '55')
 r.setProperty('--sbw', mode === 'gif' ? '220px' : '260px')
 r.setProperty('--rsw', mode === 'windows' ? '341px' : '0px')

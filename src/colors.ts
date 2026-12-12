@@ -8,12 +8,12 @@ export interface Preset {
 }
 
 export const PRESETS: readonly Preset[] = [
-  { id: 'indigo', name: 'Indigo', hex: '#320d9e' },
+  { id: 'indigo', name: 'Indigo', hex: '#44419a' },
   { id: 'ocean', name: 'Ocean', hex: '#1a6e9c' },
   { id: 'forest', name: 'Forest', hex: '#2b6a3a' },
-  { id: 'plum', name: 'Plum', hex: '#7b2fa8' },
+  { id: 'plum', name: 'Plum', hex: '#753c86' },
   { id: 'rust', name: 'Rust', hex: '#a3431b' },
-  { id: 'crimson', name: 'Crimson', hex: '#9b1c31' },
+  { id: 'crimson', name: 'Crimson', hex: '#8b2b42' },
   { id: 'teal', name: 'Teal', hex: '#0b6e6e' },
   { id: 'gold', name: 'Gold', hex: '#8a6d0b' }
 ]
@@ -21,6 +21,22 @@ export const PRESETS: readonly Preset[] = [
 /** The preset with this color, or undefined. */
 export function presetOf(hex: string): Preset | undefined {
   return PRESETS.find((preset) => preset.hex === hex)
+}
+
+/**
+ * The preset hexes of v1.0.0 that the judge of D20 failed, with the id of the preset that has a
+ * new hex now. A saved color or an unedited favorite slot with an old hex moves to the new one.
+ */
+const OLD_PRESET_HEXES: ReadonlyMap<string, string> = new Map([
+  ['#320d9e', 'indigo'],
+  ['#7b2fa8', 'plum'],
+  ['#9b1c31', 'crimson']
+])
+
+/** The preset whose v1.0.0 hex was `hex` and is another hex now (D20), or undefined. */
+export function movedPresetOf(hex: string): Preset | undefined {
+  const id = OLD_PRESET_HEXES.get(hex)
+  return id === undefined ? undefined : PRESETS.find((preset) => preset.id === id)
 }
 
 /** Accepts `#rgb` or `#rrggbb`, with or without `#`, any case, with spaces around it. */
@@ -191,7 +207,7 @@ export function nameOf(hex: string, favorites: readonly FavoriteSlot[]): string 
 }
 
 // ---------------------------------------------------------------------------------------------
-// OKLCH (Björn Ottosson, https://bottosson.github.io/posts/oklab/) and the frame band of D15.
+// OKLCH (Björn Ottosson, https://bottosson.github.io/posts/oklab/) and the frame band of D15 and D20.
 
 /** OKLCH lightness (0 to 1), chroma (0 and up) and hue (degrees, 0 to 360) of a color. */
 export type Oklch = readonly [number, number, number]
@@ -254,14 +270,22 @@ function fromOklch([lightness, chroma, hue]: Oklch): string {
   return toHex([r, g, b])
 }
 
-/** The OKLCH lightness band of the window frame (D15). */
-export const FRAME_MIN_LIGHTNESS = 0.3
-export const FRAME_MAX_LIGHTNESS = 0.55
+/**
+ * The calm frame band of a library color (D20): OKLCH lightness 0.40 to 0.50 and chroma at most
+ * 0.13. Named so the judge loop of D20 can tune them.
+ */
+export const FRAME_MIN_LIGHTNESS = 0.4
+export const FRAME_MAX_LIGHTNESS = 0.5
+export const FRAME_MAX_CHROMA = 0.13
+
+/** True when the OKLCH color is in the frame band. */
+const inBand = ([lightness, chroma]: Oklch): boolean =>
+  lightness >= FRAME_MIN_LIGHTNESS && lightness <= FRAME_MAX_LIGHTNESS && chroma <= FRAME_MAX_CHROMA
 
 /**
- * `hex` as a window frame color (D15): a color lighter than OKLCH L 0.55 gets L 0.55, a color
- * darker than L 0.30 gets L 0.30; the hue stays, and the chroma is lowered only as far as needed
- * to stay in sRGB. A color in the band comes back unchanged.
+ * `hex` as a calm window frame color (D20): the OKLCH lightness is set into the band 0.40 to
+ * 0.50 and the chroma is capped at 0.13; the hue stays, and the chroma is lowered more only where
+ * sRGB needs it. A color already in the band comes back unchanged.
  */
 export function frameColor(hex: string): string {
   const parsed = parseHex(hex)
@@ -269,17 +293,15 @@ export function frameColor(hex: string): string {
     throw new Error(`Not a hex color: ${hex}`)
   }
   const [lightness, chroma, hue] = toOklch(parsed)
-  if (lightness >= FRAME_MIN_LIGHTNESS && lightness <= FRAME_MAX_LIGHTNESS) {
+  if (inBand([lightness, chroma, hue])) {
     return parsed
   }
-  const darker = lightness > FRAME_MAX_LIGHTNESS
-  const edge = darker ? FRAME_MAX_LIGHTNESS : FRAME_MIN_LIGHTNESS
-  // Rounding to 8 bits can move the lightness a little past the edge: step inside until it fits.
+  // Rounding to 8 bits can move the color a little past an edge: step inside until it fits.
   let result = parsed
   for (let nudge = 0; nudge <= 0.02; nudge += 0.001) {
-    result = fromOklch([darker ? edge - nudge : edge + nudge, chroma, hue])
-    const fitted = toOklch(result)[0]
-    if (fitted >= FRAME_MIN_LIGHTNESS && fitted <= FRAME_MAX_LIGHTNESS) {
+    const target = Math.min(FRAME_MAX_LIGHTNESS - nudge, Math.max(FRAME_MIN_LIGHTNESS + nudge, lightness))
+    result = fromOklch([target, Math.min(chroma, FRAME_MAX_CHROMA - nudge), hue])
+    if (inBand(toOklch(result))) {
       break
     }
   }

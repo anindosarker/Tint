@@ -9,11 +9,12 @@ import {
   LIGHTNESS_STEP,
   adjustLightness,
   favoriteOf,
+  movedPresetOf,
   parseFavorites,
   parseHex,
   type FavoriteSlot
 } from './colors'
-import { appliedOfLight, colorNameOf, favoriteNameOf, fullName, randomLibraryColor } from './palettes'
+import { appliedOfLight, calmOf, colorNameOf, favoriteNameOf, fullName, randomLibraryColor } from './palettes'
 import type { TintState } from './protocol'
 import { buildAppearance, type Appearance } from './theme'
 
@@ -21,6 +22,12 @@ const COLORS_KEY = 'colors'
 const FAVORITES_KEY = 'favorites'
 /** True once the saved library `light` colors moved to their deep frame color (D16). */
 const MOVED_KEY = 'deepColors'
+/**
+ * True once the colors saved by Tint 1.0.0 moved to the calm colors of D20: the applied library
+ * colors of the D15 band and the old preset hexes. A key of its own, so the move also runs once on
+ * an install that already made the D16 move.
+ */
+const CALM_KEY = 'calmColors'
 const STATUS_ITEM = 'color'
 const SHOW_PANEL = 'tint.showPanel'
 const NO_WORKSPACE = 'Tint: no workspace is active.'
@@ -44,16 +51,18 @@ function errorText(error: unknown): string {
 /**
  * The saved colors; a value that is not a hex color is left out. Until the colors moved (D16),
  * a library `light` value saved before D15 reads as the applied color of that library color.
+ * Until the calm move (D20), a color saved by Tint 1.0.0 reads as its color now (`calmOf`).
  */
 async function readColors(orca: OrcaWorkerApi): Promise<Colors> {
   const value = await orca.storage.get(COLORS_KEY)
   const move = (await orca.storage.get(MOVED_KEY)) !== true
+  const calm = (await orca.storage.get(CALM_KEY)) !== true
   const colors: Colors = {}
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     for (const [id, hex] of Object.entries(value)) {
       const parsed = typeof hex === 'string' ? parseHex(hex) : null
       if (parsed) {
-        colors[id] = (move && appliedOfLight(parsed)) || parsed
+        colors[id] = (move && appliedOfLight(parsed)) || (calm && calmOf(parsed)) || parsed
       }
     }
   }
@@ -77,6 +86,40 @@ async function moveLightColors(orca: OrcaWorkerApi): Promise<void> {
     await orca.storage.set(COLORS_KEY, await readColors(orca))
   }
   await orca.storage.set(MOVED_KEY, true)
+}
+
+/**
+ * Moves the colors saved by Tint 1.0.0 to the calm colors of D20, once: an applied library color
+ * of the D15 band to its applied color now, an old preset hex to the new hex of that preset. A
+ * favorite slot moves only when it is the old preset as it was (name and hex): a slot the user
+ * edited keeps its value.
+ */
+async function moveCalmColors(orca: OrcaWorkerApi): Promise<void> {
+  if ((await orca.storage.get(CALM_KEY)) === true) {
+    return
+  }
+  const value = await orca.storage.get(COLORS_KEY)
+  const saved = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+  const moved = Object.values(saved).some((hex) => typeof hex === 'string' && calmOf(parseHex(hex) ?? '') !== undefined)
+  if (moved) {
+    await orca.storage.set(COLORS_KEY, await readColors(orca))
+  }
+  const favorites = parseFavorites(await orca.storage.get(FAVORITES_KEY))
+  if (favorites) {
+    let changed = false
+    const next = favorites.map((slot) => {
+      const preset = slot ? movedPresetOf(slot.hex) : undefined
+      if (slot && preset && slot.name === preset.name) {
+        changed = true
+        return { name: preset.name, hex: preset.hex }
+      }
+      return slot
+    })
+    if (changed) {
+      await writeFavorites(orca, next)
+    }
+  }
+  await orca.storage.set(CALM_KEY, true)
 }
 
 /** The 8 favorite slots; the 8 presets when the key holds no list yet (first start). */
@@ -283,12 +326,17 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   // On first start the favorites are the 8 presets. A library `light` color saved before D15
-  // moves to its deep frame color (D16).
+  // moves to its deep frame color (D16); a color saved by Tint 1.0.0 moves to its calm color (D20).
   void serial(async () => {
     try {
       await moveLightColors(orca)
     } catch (error) {
       orca.log(`Tint: could not move the saved library colors: ${errorText(error)}`)
+    }
+    try {
+      await moveCalmColors(orca)
+    } catch (error) {
+      orca.log(`Tint: could not move the colors of Tint 1.0.0: ${errorText(error)}`)
     }
     try {
       if (parseFavorites(await orca.storage.get(FAVORITES_KEY)) === null) {
