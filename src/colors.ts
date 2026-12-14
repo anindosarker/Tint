@@ -353,6 +353,22 @@ export function lightFrameColor(hex: string): string {
 }
 
 /**
+ * The least OKLab distance between the pale frames of every two library colors and presets
+ * (D32). A one-unit step of each `#rrggbb` channel moves a pale frame by up to about 0.0037, so
+ * two frames closer than 0.004 are the same color up to hex rounding.
+ */
+export const LIGHT_FRAME_MIN_DISTANCE = 0.004
+
+/** The OKLab (Euclidean) distance between two colors. */
+export function oklabDistance(a: string, b: string): number {
+  const [l1, c1, h1] = toOklch(a)
+  const [l2, c2, h2] = toOklch(b)
+  const r1 = (h1 * Math.PI) / 180
+  const r2 = (h2 * Math.PI) / 180
+  return Math.hypot(l1 - l2, c1 * Math.cos(r1) - c2 * Math.cos(r2), c1 * Math.sin(r1) - c2 * Math.sin(r2))
+}
+
+/**
  * The pale frame of a color stepped by Lighten or Darken from a library color with a tuned light
  * frame (D31): the hue and chroma of `tuned` (the tuned `lightFrame` of the library color whose
  * applied color is `base`); only the OKLCH lightness follows the step from `base` to `hex`,

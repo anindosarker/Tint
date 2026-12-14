@@ -3,6 +3,7 @@ import {
   DEFAULT_FAVORITES,
   LIGHTNESS_STEP,
   LIGHT_FRAME_MAX_CHROMA,
+  LIGHT_FRAME_MIN_DISTANCE,
   LIGHT_FRAME_MAX_LIGHTNESS,
   LIGHT_FRAME_MIN_LIGHTNESS,
   PRESETS,
@@ -11,6 +12,7 @@ import {
   frameColor,
   lightFrameColor,
   mix,
+  oklabDistance,
   readableOn,
   toOklch
 } from './colors'
@@ -451,4 +453,29 @@ test('light: a color with no origin, or an untuned origin, gets the computed lig
   // A custom hex has no origin to keep; an origin that is no library color is ignored.
   assert.equal(originOf('#ff6600'), undefined)
   assert.equal(lightFrameOf('#ff6600', '#123456'), lightFrameColor('#ff6600'))
+})
+
+test('light: every two library colors and presets get pale frames at least LIGHT_FRAME_MIN_DISTANCE apart (D32)', () => {
+  const frames = [
+    ...PRESETS.map((preset) => [preset.name, lightFrameOf(preset.hex)]),
+    ...windowLibrary().map((color) => [fullName(color), lightFrameOf(color.applied)])
+  ]
+  assert.equal(frames.length, 68)
+  for (let i = 0; i < frames.length; i += 1) {
+    for (let j = i + 1; j < frames.length; j += 1) {
+      const [nameA, frameA] = frames[i]
+      const [nameB, frameB] = frames[j]
+      const distance = oklabDistance(frameA, frameB)
+      assert.ok(distance >= LIGHT_FRAME_MIN_DISTANCE, `${nameA} ${frameA} and ${nameB} ${frameB} distance ${distance}`)
+    }
+  }
+  // The two pairs that shared one frame before D32.
+  const frameOf = (name: string): string => {
+    const color = windowLibrary().find((entry) => fullName(entry) === name)
+    assert.ok(color, name)
+    return lightFrameOf(color.applied)
+  }
+  assert.notEqual(frameOf('Catppuccin Red'), frameOf('Solarized Red'))
+  assert.notEqual(frameOf('Tokyo Night Orange'), frameOf('Kanagawa Surimi Orange'))
+  assert.equal(oklabDistance('#f6c3c2', '#f6c3c2'), 0)
 })
