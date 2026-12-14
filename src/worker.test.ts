@@ -1176,6 +1176,26 @@ test('on an Orca with host API 1.11 the toggle selects the stored mode; paints a
   await finish(worker)
 })
 
+test('on host API 1.11 a toggle after a failed paint publishes the other mode, then selects the stored mode', async () => {
+  const seen: unknown[] = []
+  const { mount } = setup({
+    module: onOrca({ major: 1, minor: 11 }, seen),
+    colors: { 'ws-a': '#44419a' },
+    initial: workspace('ws-a'),
+    failApply: (attempt) => {
+      if (attempt === 2 || attempt === 3) throw hostError('action_failed', 'renderer gone')
+    }
+  })
+  const { worker, after } = await mount()
+  // Light, then dark twice: both dark applies fail, so neither theme counts as published.
+  await worker.command('tint.favorite.2')
+  assert.deepEqual(seen.slice(2), [false, false, false])
+  assert.equal(await worker.command('tint.toggleMode'), 'Tint: light mode.')
+  assert.deepEqual(basesOf(after()).slice(3), ['dark', 'light'])
+  assert.deepEqual(seen.slice(5), [false, undefined], 'dark published, light selected')
+  await finish(worker)
+})
+
 test('a toggle on an Orca with no API version sends no selectMode, so nothing is refused', async () => {
   const { host } = setup({ colors: { 'ws-a': '#44419a' }, keys: { mode: 'light' }, initial: workspace('ws-a') })
   const worker = await mountWorker(onOrca(undefined), { host })
