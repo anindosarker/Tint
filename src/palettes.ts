@@ -15,6 +15,7 @@ import {
   nameOf,
   presetOf,
   readableOn,
+  steppedLightFrameColor,
   type FavoriteSlot
 } from './colors'
 import { buildAppearance, type Appearance, type Mode } from './theme'
@@ -215,19 +216,37 @@ export function windowLibrary(): readonly WindowLibraryColor[] {
 
 /**
  * The pale frame of the light theme for the applied color `hex` (D26): the tuned `lightFrame`
- * of the library color Tint applies as `hex`, else `lightFrameColor(hex)`.
+ * of the library color Tint applies as `hex`, else `lightFrameColor(hex)`. With `origin`, the
+ * applied color of the library color that `hex` was lightened or darkened from (D31), a tuned
+ * origin gives its hue and chroma, and only the lightness follows the step.
  */
-export function lightFrameOf(hex: string): string {
-  return windowLibrary().find((color) => color.applied === hex)?.lightFrame ?? lightFrameColor(hex)
+export function lightFrameOf(hex: string, origin?: string | null): string {
+  const own = windowLibrary().find((color) => color.applied === hex)
+  if (own) {
+    return own.lightFrame ?? lightFrameColor(hex)
+  }
+  const from = origin ? windowLibrary().find((color) => color.applied === origin) : undefined
+  return from?.lightFrame ? steppedLightFrameColor(hex, from.applied, from.lightFrame) : lightFrameColor(hex)
 }
 
 /**
  * The theme texts for the applied color `hex` (or `null`, the plain base theme) in `mode`: in
- * light mode with the tuned light frame of a library color (D26). Callers use this, not
- * `buildAppearance`, so a tuned `lightFrame` reaches the window.
+ * light mode with the tuned light frame of a library color (D26), or of the library color
+ * `origin` that `hex` was stepped from (D31). Callers use this, not `buildAppearance`, so a tuned
+ * `lightFrame` reaches the window. The dark theme ignores `origin`.
  */
-export function appearanceOf(hex: string | null, mode: Mode = 'dark'): Appearance {
-  return mode === 'light' && hex ? buildAppearance(hex, 'light', lightFrameOf(hex)) : buildAppearance(hex, mode)
+export function appearanceOf(hex: string | null, mode: Mode = 'dark', origin?: string | null): Appearance {
+  return mode === 'light' && hex
+    ? buildAppearance(hex, 'light', lightFrameOf(hex, origin))
+    : buildAppearance(hex, mode)
+}
+
+/**
+ * The origin to keep after Lighten or Darken of `hex` (D31): `origin` when given, else `hex`
+ * when it is the applied color of a library color, else undefined.
+ */
+export function originOf(hex: string, origin?: string | null): string | undefined {
+  return origin ?? windowLibrary().find((color) => color.applied === hex)?.applied
 }
 
 /** True when `hex` is one of the colors of `color`: the applied color, `light` or `deep`. */
