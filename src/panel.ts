@@ -328,7 +328,8 @@ orca.plugin.on('tint.changed', (state) => {
 
 /**
  * Tells the worker the mode of Orca's theme when it differs from the stored mode (D27). The panel
- * page stays loaded while hidden (`whenHidden: keep`), so it hears each change of Orca's mode.
+ * page asks to stay loaded while hidden (`whenHidden: keep`), so it hears the changes of Orca's
+ * mode until Orca closes it.
  */
 function checkMode(): void {
   const mode = modeToSend(watch, view.tint)
@@ -347,8 +348,9 @@ function checkMode(): void {
       render()
     })
     .finally(() => {
+      // No new check here: a refused or other answer would send the same mode again and again.
+      // The next `theme` event (or the next panel load) compares again.
       watch = modeAnswered(watch)
-      settleMode()
     })
 }
 

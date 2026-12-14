@@ -338,9 +338,14 @@ async function stateOf(
   try {
     favorites = await readFavorites(orca)
     color = workspaceId ? ((await readColors(orca))[workspaceId] ?? null) : null
-    mode = await readMode(orca)
   } catch (error) {
     orca.log(`Tint: could not read the saved colors: ${errorText(error)}`)
+  }
+  // A mode of its own, so a failed read of the colors never reports `dark` to the panel.
+  try {
+    mode = await readMode(orca)
+  } catch (error) {
+    orca.log(`Tint: could not read the mode: ${errorText(error)}`)
   }
   if (!workspaceId) {
     return { workspaceId: null, workspaceName: null, color: null, colorName: null, favorites, mode }
