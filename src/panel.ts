@@ -20,6 +20,7 @@ import {
   modeToSend,
   navTarget,
   press,
+  rebuilt,
   schemeOf,
   themeSeen,
   withReadout,
@@ -87,6 +88,8 @@ function render(): void {
   const fallback = inside ? active.dataset.fallback : undefined
   const caret =
     active instanceof HTMLInputElement && active.type === 'text' ? [active.selectionStart, active.selectionEnd] : null
+  // A new custom picker: what the old one's color panel sends later is not the person's pick (task 28).
+  view = rebuilt(view)
   root.innerHTML = markup(view)
   paintColors()
   const same = key ? byKey(key) : null
@@ -229,7 +232,16 @@ function actionOf(element: HTMLElement): Action | null {
   }
 }
 
+/** True for the picker of the custom row. */
+const isCustomPicker = (target: EventTarget | null): target is HTMLInputElement =>
+  target instanceof HTMLInputElement && target.dataset.picker === 'custom'
+
 root.addEventListener('click', (event) => {
+  // A press opens the system color picker: from now on its colors are the person's (task 28).
+  if (isCustomPicker(event.target)) {
+    run({ type: 'pickerOpen' })
+    return
+  }
   const target = (event.target as HTMLElement).closest<HTMLElement>('[data-action]')
   if (!target || (target instanceof HTMLButtonElement && target.disabled)) {
     return
@@ -258,7 +270,7 @@ root.addEventListener('input', (event) => {
 
 root.addEventListener('change', (event) => {
   const target = event.target
-  if (target instanceof HTMLInputElement && target.dataset.picker === 'custom') {
+  if (isCustomPicker(target)) {
     run({ type: 'pickerChange', value: target.value }, target)
   }
 })
@@ -292,6 +304,11 @@ root.addEventListener('keydown', (event) => {
         element.focus()
       }
     }
+    return
+  }
+  if ((event.key === 'Enter' || event.key === ' ') && isCustomPicker(target)) {
+    // The keys that open the system color picker, as a press does.
+    run({ type: 'pickerOpen' })
     return
   }
   if (event.key === 'Enter' && target instanceof HTMLInputElement && target.type === 'text') {

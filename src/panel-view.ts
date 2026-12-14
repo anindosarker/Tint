@@ -46,6 +46,12 @@ export interface ViewState {
   readonly error: string | null
   /** The text of the name readout in the Library header. */
   readonly readout: string
+  /**
+   * True from a press on the custom picker until its color is sent or the markup is drawn again
+   * (task 28). Only then does a picker event come from the person: macOS's shared color panel,
+   * left open, sends its color again (a little darker) when Orca changes the app appearance.
+   */
+  readonly picking: boolean
 }
 
 export const INITIAL: ViewState = {
@@ -57,7 +63,8 @@ export const INITIAL: ViewState = {
   customInvalid: false,
   note: null,
   error: null,
-  readout: ''
+  readout: '',
+  picking: false
 }
 
 /** One request to the worker, as `orca.plugin.request(name, input)` takes it. */
@@ -90,6 +97,7 @@ export type Action =
         | 'resetAsk'
         | 'resetYes'
         | 'resetNo'
+        | 'pickerOpen'
     }
   | { readonly type: 'tile' | 'emptySlot'; readonly slot: number }
   | { readonly type: 'library'; readonly index: number }
@@ -165,9 +173,17 @@ export function libraryTitle(color: WindowLibraryColor): string {
 
 const keep = (state: ViewState): Outcome => ({ state, render: false })
 
+/**
+ * The state once the page writes the markup again: the custom picker is a new element, so a color
+ * the old picker's color panel sends later is not the person's pick (task 28).
+ */
+export function rebuilt(state: ViewState): ViewState {
+  return state.picking ? { ...state, picking: false } : state
+}
+
 /** The state after a successful request: the new worker state, no error line, and the `after` step. */
 export function answered(state: ViewState, tint: TintState, after?: AfterSuccess): ViewState {
-  const next: ViewState = { ...state, tint, error: null }
+  const next: ViewState = { ...rebuilt(state), tint, error: null }
   switch (after) {
     case 'clearCustom':
       return { ...next, custom: '', customInvalid: false }
@@ -182,12 +198,12 @@ export function answered(state: ViewState, tint: TintState, after?: AfterSuccess
 
 /** The state after a new state from the worker (`tint.changed`): fields, form and Edit mode stay. */
 export function withTint(state: ViewState, tint: TintState): ViewState {
-  return { ...state, tint }
+  return { ...rebuilt(state), tint }
 }
 
 /** The state after a request failed: the last worker state stays. */
 export function failed(state: ViewState, message: string): ViewState {
-  return { ...state, error: `Tint could not change the color: ${message}` }
+  return { ...rebuilt(state), error: `Tint could not change the color: ${message}` }
 }
 
 /** The state after a copy attempt. */
@@ -282,15 +298,23 @@ export function press(state: ViewState, action: Action): Outcome {
         state: { ...state, custom: action.value, customInvalid: false },
         render: state.customInvalid
       }
+    case 'pickerOpen':
+      return { state: { ...state, picking: true }, render: false }
     case 'pickerInput':
+      // Only a color the person picks after a press on the picker (task 28).
       // No render: a new markup would replace the picker that owns the open system picker, and its
       // `change` would never fire. The page removes the invalid mark in place.
-      return { state: { ...state, custom: action.value, customInvalid: false }, render: false }
+      return state.picking ? { state: { ...state, custom: action.value, customInvalid: false }, render: false } : keep(state)
     case 'pickerChange': {
-      const hex = parseHex(action.value)
-      return hex
-        ? { state: { ...state, custom: hex, customInvalid: false }, request: { name: 'tint.set', input: { hex } }, after: 'clearCustom', render: state.customInvalid }
-        : keep(state)
+      const hex = state.picking ? parseHex(action.value) : null
+      if (!hex) {
+        return keep(state)
+      }
+      const picked: ViewState = { ...state, custom: hex, customInvalid: false, picking: false }
+      // The saved color again saves nothing.
+      return hex === color
+        ? { state: { ...picked, custom: '' }, render: state.customInvalid }
+        : { state: picked, request: { name: 'tint.set', input: { hex } }, after: 'clearCustom', render: state.customInvalid }
     }
     case 'apply': {
       const hex = parseHex(state.custom)

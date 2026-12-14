@@ -18,6 +18,7 @@ import {
   modeToSend,
   navTarget,
   press,
+  rebuilt,
   schemeOf,
   themeSeen,
   withTint,
@@ -205,7 +206,7 @@ test('the custom row: the live preview, Apply, Enter and the picker', () => {
   assert.equal(after.custom, '')
   assert.equal(after.tint?.color, '#ff6600')
 
-  const picked = press(view(OCEAN), { type: 'pickerInput', value: '#123456' })
+  const picked = run(view(OCEAN), { type: 'pickerOpen' }, { type: 'pickerInput', value: '#123456' })
   assert.equal(picked.state.custom, '#123456')
   assert.equal(picked.request, undefined)
   assert.deepEqual(press(picked.state, { type: 'pickerChange', value: '#123456' }).request, {
@@ -484,7 +485,7 @@ test('a control that a render can remove names the control that gets the focus i
 test('a picker input never rebuilds the markup, also when it removes the invalid mark', () => {
   const custom = run(view(OCEAN), { type: 'customInput', value: '#12xz' }, { type: 'apply' }).state
   assert.equal(custom.customInvalid, true)
-  const picked = press(custom, { type: 'pickerInput', value: '#ff6600' })
+  const picked = press(press(custom, { type: 'pickerOpen' }).state, { type: 'pickerInput', value: '#ff6600' })
   assert.equal(picked.render, false)
   assert.equal(picked.state.customInvalid, false)
   assert.equal(picked.state.custom, '#ff6600')
@@ -574,4 +575,66 @@ test('while tint.setMode is not answered, its mode counts as the stored mode', (
   watch = modeAnswered(watch)
   assert.equal(watch.sent, null)
   assert.equal(modeToSend(watch, { ...OCEAN, mode: 'light' }), null)
+})
+
+// Task 28: macOS's shared color panel, left open on the custom picker, sends its color again (a
+// little darker) each time Orca changes the app appearance; that is never the person's pick.
+
+test('task 28: a picker color with no press on the picker first sends nothing and changes nothing', () => {
+  const state = view(OCEAN)
+  for (const action of [
+    { type: 'pickerInput', value: '#19699a' },
+    { type: 'pickerChange', value: '#19699a' }
+  ] as const) {
+    const outcome = press(state, action)
+    assert.equal(outcome.request, undefined)
+    assert.equal(outcome.state, state)
+  }
+})
+
+test('task 28: a press on the picker allows one color; a new state or a new markup ends it', () => {
+  const open = press(view(OCEAN), { type: 'pickerOpen' })
+  assert.equal(open.render, false, 'the open system picker keeps its element')
+  assert.equal(open.state.picking, true)
+  const sent = press(open.state, { type: 'pickerChange', value: '#123456' })
+  assert.deepEqual(sent.request, { name: 'tint.set', input: { hex: '#123456' } })
+  assert.equal(sent.state.picking, false)
+  assert.equal(press(sent.state, { type: 'pickerChange', value: '#112233' }).request, undefined, 'one color per press')
+  const redrawn = [
+    withTint(open.state, { ...OCEAN, mode: 'light' }),
+    answered(open.state, OCEAN),
+    failed(open.state, 'no'),
+    rebuilt(open.state)
+  ]
+  for (const state of redrawn) {
+    assert.equal(state.picking, false)
+    assert.equal(press(state, { type: 'pickerChange', value: '#19699a' }).request, undefined)
+    assert.equal(press(state, { type: 'pickerInput', value: '#19699a' }).state.custom, '')
+  }
+})
+
+test('task 28: the saved color from the picker sends nothing', () => {
+  const outcome = run(view(OCEAN), { type: 'pickerOpen' }, { type: 'pickerChange', value: '#1A6E9C' })
+  assert.equal(outcome.request, undefined)
+  assert.equal(outcome.state.picking, false)
+  assert.equal(outcome.state.custom, '')
+})
+
+test('task 28: with no workspace a press on the picker changes nothing', () => {
+  const state = view(NO_WORKSPACE)
+  assert.equal(press(state, { type: 'pickerOpen' }).state, state)
+})
+
+test("task 28: Orca's theme events and the state Tint posts after a mode switch never send a color", () => {
+  // The panel's own path: theme events, the settle check, the answer and the posted state.
+  let state = run(view(OCEAN), { type: 'pickerOpen' }).state
+  let watch = seen('dark', 'light')
+  const mode = modeToSend(watch, state.tint)
+  assert.equal(mode, 'light')
+  watch = modeSent(watch, 'light')
+  state = withTint(state, { ...OCEAN, mode: 'light' })
+  watch = modeAnswered(themeSeen(watch, 'light'))
+  assert.equal(modeToSend(watch, state.tint), null, 'the echo of the own apply sends nothing')
+  assert.equal(state.tint?.color, OCEAN.color)
+  assert.equal(press(state, { type: 'pickerChange', value: '#19699a' }).request, undefined)
 })

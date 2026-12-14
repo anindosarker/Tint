@@ -2,7 +2,21 @@
 import { assert, hostError, mockHost, mountWorker, test } from 'orca/testing'
 import { DEFAULT_FAVORITES, PRESETS, adjustLightness, contrast, frameColor, lightFrameColor, mix, readableOn } from './colors'
 import { V1_APPLIED, appearanceOf, fullName, lightFrameOf, windowLibrary } from './palettes'
-import { buildAppearance } from './theme'
+import {
+  INITIAL,
+  MODE_WATCH,
+  answered,
+  modeAnswered,
+  modeSent,
+  modeToSend,
+  press,
+  themeSeen,
+  withTint,
+  type ModeWatch,
+  type ViewState
+} from './panel-view'
+import type { TintState } from './protocol'
+import { buildAppearance, type Mode } from './theme'
 import * as main from './worker'
 
 type Host = ReturnType<typeof mockHost>
@@ -1402,5 +1416,192 @@ test('D33: with host API 1.11 the revision is never used for the mode', async ()
     'no extra revision read'
   )
   assert.deepEqual(basesOf(after()), ['light', 'dark'])
+  await finish(worker)
+})
+
+// ---------------------------------------------------------------------------------------------
+// Task 28: a mode switch never changes the color. A replay of Orca 1.4.310 (host API 1.10, no
+// selectMode) with the Tint panel open: Orca's `theme` events in the panel, `tint.setMode`, the
+// applies of both modes, the state the worker posts and the picker of the custom row.
+
+/**
+ * What macOS's shared color panel gives back after Orca changes the app appearance
+ * (`nativeTheme.themeSource`, set on each mode switch and each apply): the same color after a
+ * round trip through another color space, a little darker.
+ */
+const drifted = (hex: string): string => mix(hex, '#000000', 0.04)
+
+/** An Orca window on host API 1.10: each apply selects its theme's mode, as Orca 1.4.310 does. */
+function orcaWindow(colors: Record<string, string>, keys: Record<string, unknown> = {}) {
+  const window = { mode: 'dark' as Mode, revision: 1, events: [] as Mode[] }
+  const host = mockHost({
+    storage: { favorites: [...DEFAULT_FAVORITES], deepColors: true, calmColors: true, ...keys, colors } as unknown as Record<string, never>,
+    results: {
+      'workspace.readContext': () => workspace('ws-a'),
+      'commands.run': () => ({ ran: true }),
+      'appearance.read': () => ({ revision: rev(window.revision) }),
+      'appearance.apply': (params: ApplyParams) => {
+        // Orca sets its light or dark setting to the theme's base; the panel hears a `theme` event.
+        window.mode = baseOf(params) as Mode
+        window.revision += 1
+        window.events.push(window.mode)
+        return { revision: rev(window.revision), themeId: 'plugin:tint', mode: window.mode, delivery: 'published' }
+      }
+    }
+  })
+  return {
+    host,
+    window,
+    /** The user picks the other mode in Orca's settings. */
+    switchMode() {
+      window.mode = window.mode === 'dark' ? 'light' : 'dark'
+      window.revision += 1
+      window.events.push(window.mode)
+    }
+  }
+}
+
+/** The Tint panel as src/panel.ts runs it, over the view of src/panel-view.ts. */
+function panelOf(worker: Awaited<ReturnType<typeof mountWorker>>, window: { mode: Mode; events: Mode[] }) {
+  let view: ViewState = INITIAL
+  let watch: ModeWatch = themeSeen(MODE_WATCH, window.mode)
+  let posts = worker.posts.length
+  const sent: string[] = []
+  const ask = async (name: string, input?: unknown): Promise<TintState> => {
+    sent.push(name)
+    return (await worker.request(name as never, input as never)) as TintState
+  }
+  /** The page draws a new state: macOS's color panel, still open on the picker, sends its color. */
+  const drawn = async (): Promise<void> => {
+    const color = view.tint?.color
+    if (!color) {
+      return
+    }
+    const outcome = press(view, { type: 'pickerChange', value: drifted(color) })
+    view = outcome.state
+    if (outcome.request) {
+      view = answered(view, await ask(outcome.request.name, outcome.request.input), outcome.after)
+    }
+  }
+  return {
+    sent,
+    get view() {
+      return view
+    },
+    /** A press on the custom picker: macOS's color panel opens and stays open. */
+    openPicker() {
+      view = press(view, { type: 'pickerOpen' }).state
+    },
+    async open() {
+      view = withTint(view, await ask('tint.state'))
+    },
+    /**
+     * Hears the posts and the theme events so far, waits until they settle and sends what the panel
+     * sends, until nothing is left to send. Answers the number of rounds that sent a request.
+     */
+    async settle(): Promise<number> {
+      let rounds = 0
+      for (let guard = 0; guard < 20; guard += 1) {
+        const before = sent.length
+        for (const post of worker.posts.slice(posts)) {
+          if (post.event === 'tint.changed') {
+            view = withTint(view, post.payload as TintState)
+            await drawn()
+          }
+        }
+        posts = worker.posts.length
+        for (const scheme of window.events.splice(0)) {
+          watch = themeSeen(watch, scheme)
+        }
+        const mode = modeToSend(watch, view.tint)
+        if (mode) {
+          watch = modeSent(watch, mode)
+          view = withTint(view, await ask('tint.setMode', { mode }))
+          await drawn()
+          watch = modeAnswered(watch)
+        }
+        if (sent.length === before && worker.posts.length === posts && window.events.length === 0) {
+          return rounds
+        }
+        rounds += sent.length > before ? 1 : 0
+      }
+      throw new Error('the panel and the worker never settle')
+    }
+  }
+}
+
+/** The `storage.set` calls of the key `colors` (or `origins`) among `calls`. */
+function colorWrites(calls: readonly { method: string; params: unknown }[]): unknown[] {
+  return calls.filter(
+    (call) =>
+      call.method === 'storage.set' && ['colors', 'origins'].includes((call.params as { key?: string }).key ?? '')
+  )
+}
+
+const TUNED = windowLibrary().find((color) => color.lightFrame !== undefined)
+const PLAIN = windowLibrary().find((color) => color.lightFrame === undefined)
+
+test('task 28: with the panel open, 10 switches dark to light and back keep the saved color byte for byte', async () => {
+  assert.ok(TUNED && PLAIN)
+  const stepped = adjustLightness(TUNED.applied, -0.1)
+  const cases: { name: string; color: string; keys?: Record<string, unknown> }[] = [
+    { name: 'a preset', color: PRESETS[0].hex },
+    { name: 'a library color', color: PLAIN.applied },
+    { name: 'a tuned library color', color: TUNED.applied },
+    { name: 'a darkened tuned library color', color: stepped, keys: { origins: { 'ws-a': { hex: stepped, origin: TUNED.applied } } } },
+    { name: 'a custom hex', color: '#242352' }
+  ]
+  for (const { name, color, keys } of cases) {
+    const { host, window, switchMode } = orcaWindow({ 'ws-a': color }, keys)
+    const worker = await mountWorker(main, { host })
+    await worker.emit('workspace.changed', { context: workspace('ws-a') })
+    const panel = panelOf(worker, window)
+    await panel.open()
+    assert.equal(await panel.settle(), 0, `${name}: opening the panel sends nothing`)
+    const start = host.calls.length
+    for (let step = 0; step < 20; step += 1) {
+      // The worst case: the person pressed the picker, and its color panel is still open.
+      panel.openPicker()
+      switchMode()
+      const sent = panel.sent.length
+      assert.equal(await panel.settle(), 1, `${name}, switch ${step + 1}: one round of events`)
+      assert.deepEqual(panel.sent.slice(sent), ['tint.setMode'], `${name}, switch ${step + 1}: only tint.setMode`)
+      assert.equal(host.data().storage.mode, window.mode, `${name}, switch ${step + 1}: the stored mode is Orca's`)
+      assert.equal((host.data().storage.colors as Record<string, string>)['ws-a'], color, `${name}, switch ${step + 1}: same color`)
+      assert.equal(panel.view.tint?.color, color)
+    }
+    assert.deepEqual(colorWrites(host.calls.slice(start)), [], `${name}: no write of the colors`)
+    assert.deepEqual(host.data().storage.origins, keys?.origins, `${name}: the origin is kept`)
+    await finish(worker)
+  }
+})
+
+test('task 28: a theme event, tint.setMode and Toggle light and dark never write the colors; Darken does', async () => {
+  const stepped = adjustLightness(CYAN?.applied ?? '#44419a', 0.1)
+  const origins = { 'ws-a': { hex: stepped, origin: CYAN?.applied ?? '#44419a' } }
+  const { host, window, switchMode } = orcaWindow({ 'ws-a': stepped, 'ws-b': '#242352' }, { origins })
+  const worker = await mountWorker(main, { host })
+  await worker.emit('workspace.changed', { context: workspace('ws-a') })
+  const start = host.calls.length
+  for (let step = 0; step < 10; step += 1) {
+    // Orca's theme event reaches the worker as the panel's tint.setMode.
+    switchMode()
+    await worker.request('tint.setMode', { mode: window.mode })
+    await worker.request('tint.setMode', { mode: window.mode })
+    await worker.command('tint.toggleMode')
+    await worker.command('tint.toggleMode')
+  }
+  // D33: a mode change made in Orca with no panel, noticed at the next workspace switch.
+  await new Promise((resolve) => setTimeout(resolve, 1700))
+  switchMode()
+  await worker.emit('workspace.changed', { context: workspace('ws-b') })
+  assert.equal(host.data().storage.mode, window.mode, 'the switch was noticed')
+  await worker.emit('workspace.changed', { context: workspace('ws-a') })
+  assert.deepEqual(colorWrites(host.calls.slice(start)), [])
+  assert.deepEqual(host.data().storage.colors, { 'ws-a': stepped, 'ws-b': '#242352' })
+  assert.deepEqual(host.data().storage.origins, origins)
+  // The check sees a write: Darken, a user action, writes the colors.
+  await worker.command('tint.darken')
+  assert.equal(colorWrites(host.calls.slice(start)).length > 0, true)
   await finish(worker)
 })
