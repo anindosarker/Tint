@@ -38,8 +38,8 @@ export interface LibraryColor {
   readonly frame?: string
   /**
    * A tuned pale frame color of the light theme, `#rrggbb` in lower case, that replaces
-   * `lightFrameColor(applied)` when the light band alone fails the judge of D26. Most colors
-   * have none.
+   * `lightFrameColor(applied)` when the light band alone fails the judge of D26, or when two
+   * library colors or presets get pale frames closer than `LIGHT_FRAME_MIN_DISTANCE` (D32).
    */
   readonly lightFrame?: string
 }
@@ -76,12 +76,12 @@ export const LIBRARY: readonly LibraryColor[] = [
   { palette: 'Catppuccin', name: 'Blue', light: '#89b4fa', deep: '#1e66f5' },
   // Gruvbox: light = dark theme neutral_*, deep = light theme faded_*.
   // Source: https://raw.githubusercontent.com/morhetz/gruvbox/master/colors/gruvbox.vim
-  { palette: 'Gruvbox', name: 'Red', light: '#cc241d', deep: '#9d0006', lightFrame: '#f7c3c0' },
+  { palette: 'Gruvbox', name: 'Red', light: '#cc241d', deep: '#9d0006', lightFrame: '#fbc7ca' },
   { palette: 'Gruvbox', name: 'Green', light: '#98971a', deep: '#79740e', frame: '#55660c' },
   { palette: 'Gruvbox', name: 'Blue', light: '#458588', deep: '#076678' },
   { palette: 'Gruvbox', name: 'Purple', light: '#b16286', deep: '#8f3f71' },
   { palette: 'Gruvbox', name: 'Aqua', light: '#689d6a', deep: '#427b58' },
-  { palette: 'Gruvbox', name: 'Orange', light: '#d65d0e', deep: '#af3a03', lightFrame: '#f0c8ac' },
+  { palette: 'Gruvbox', name: 'Orange', light: '#d65d0e', deep: '#af3a03', lightFrame: '#eecfbc' },
   // Nord: Frost (nord8, nord10) and Aurora (nord11 to nord15); no light theme, deep computed.
   // Source: https://raw.githubusercontent.com/nordtheme/nord/develop/src/nord.css
   { ...withoutLightTheme('Nord', 'Frost', '#88c0d0'), lightFrame: '#b0dbdd' },
@@ -93,22 +93,22 @@ export const LIBRARY: readonly LibraryColor[] = [
   // Dracula: no light theme, deep computed.
   // Source: https://raw.githubusercontent.com/dracula/dracula-theme/master/README.md
   withoutLightTheme('Dracula', 'Purple', '#bd93f9'),
-  withoutLightTheme('Dracula', 'Pink', '#ff79c6'),
-  withoutLightTheme('Dracula', 'Red', '#ff5555'),
-  withoutLightTheme('Dracula', 'Orange', '#ffb86c', '#995011'),
+  { ...withoutLightTheme('Dracula', 'Pink', '#ff79c6'), lightFrame: '#eeccdd' },
+  { ...withoutLightTheme('Dracula', 'Red', '#ff5555'), lightFrame: '#fbcabf' },
+  { ...withoutLightTheme('Dracula', 'Orange', '#ffb86c', '#995011'), lightFrame: '#fedccc' },
   withoutLightTheme('Dracula', 'Green', '#50fa7b'),
   // Tuned frame (D20): the band gives #006f80, the band color of Catppuccin Sapphire too; this is the
   // same hue, a little darker.
-  withoutLightTheme('Dracula', 'Cyan', '#8be9fd', '#006a7b'),
+  { ...withoutLightTheme('Dracula', 'Cyan', '#8be9fd', '#006a7b'), lightFrame: '#bbe9ec' },
   // Tokyo Night: light = Night, deep = Day.
   // Source: https://raw.githubusercontent.com/folke/tokyonight.nvim/main/extras/lua/tokyonight_night.lua
   // and https://raw.githubusercontent.com/folke/tokyonight.nvim/main/extras/lua/tokyonight_day.lua
   { palette: 'Tokyo Night', name: 'Blue', light: '#7aa2f7', deep: '#2e7de9' },
   { palette: 'Tokyo Night', name: 'Cyan', light: '#7dcfff', deep: '#007197', lightFrame: '#acdbe4' },
-  { palette: 'Tokyo Night', name: 'Magenta', light: '#bb9af7', deep: '#9854f1' },
-  { palette: 'Tokyo Night', name: 'Red', light: '#f7768e', deep: '#f52a65' },
-  { palette: 'Tokyo Night', name: 'Orange', light: '#ff9e64', deep: '#b15c00' },
-  { palette: 'Tokyo Night', name: 'Green', light: '#9ece6a', deep: '#587539' },
+  { palette: 'Tokyo Night', name: 'Magenta', light: '#bb9af7', deep: '#9854f1', lightFrame: '#e9defc' },
+  { palette: 'Tokyo Night', name: 'Red', light: '#f7768e', deep: '#f52a65', lightFrame: '#f7d2dc' },
+  { palette: 'Tokyo Night', name: 'Orange', light: '#ff9e64', deep: '#b15c00', lightFrame: '#f8d3c3' },
+  { palette: 'Tokyo Night', name: 'Green', light: '#9ece6a', deep: '#587539', lightFrame: '#d8dec5' },
   // Rosé Pine: light = main, deep = Dawn.
   // Source: https://raw.githubusercontent.com/rose-pine/neovim/main/lua/rose-pine/palette.lua
   { palette: 'Rosé Pine', name: 'Love', light: '#eb6f92', deep: '#b4637a' },
@@ -120,29 +120,29 @@ export const LIBRARY: readonly LibraryColor[] = [
   // Solarized: one set of accents for both themes, so deep = light.
   // Source: https://raw.githubusercontent.com/altercation/solarized/master/README.md
   { palette: 'Solarized', name: 'Orange', light: '#cb4b16', deep: '#cb4b16', frame: '#9c4d11' },
-  { palette: 'Solarized', name: 'Red', light: '#dc322f', deep: '#dc322f', frame: '#99383f' },
-  { palette: 'Solarized', name: 'Magenta', light: '#d33682', deep: '#d33682', lightFrame: '#edc3dc' },
-  { palette: 'Solarized', name: 'Violet', light: '#6c71c4', deep: '#6c71c4' },
+  { palette: 'Solarized', name: 'Red', light: '#dc322f', deep: '#dc322f', frame: '#99383f', lightFrame: '#ffd8dd' },
+  { palette: 'Solarized', name: 'Magenta', light: '#d33682', deep: '#d33682', lightFrame: '#f4cdeb' },
+  { palette: 'Solarized', name: 'Violet', light: '#6c71c4', deep: '#6c71c4', lightFrame: '#dcd7fe' },
   { palette: 'Solarized', name: 'Blue', light: '#268bd2', deep: '#268bd2' },
   { palette: 'Solarized', name: 'Cyan', light: '#2aa198', deep: '#2aa198' },
   // One Dark and One Light (Atom), HSL values in hex: red @hue-5, green @hue-4, orange @hue-6,
   // blue @hue-2, purple @hue-3, cyan @hue-1.
   // Source: https://raw.githubusercontent.com/atom/atom/master/packages/one-dark-syntax/styles/colors.less
   // and https://raw.githubusercontent.com/atom/atom/master/packages/one-light-syntax/styles/colors.less
-  { palette: 'One Dark', name: 'Red', light: '#e06c75', deep: '#e45649', lightFrame: '#f6c2c2' },
-  { palette: 'One Dark', name: 'Green', light: '#98c379', deep: '#50a14f' },
-  { palette: 'One Dark', name: 'Orange', light: '#d19a66', deep: '#b76b01', frame: '#964c0f' },
-  { palette: 'One Dark', name: 'Blue', light: '#61afef', deep: '#4078f2' },
+  { palette: 'One Dark', name: 'Red', light: '#e06c75', deep: '#e45649', lightFrame: '#fdd3cf' },
+  { palette: 'One Dark', name: 'Green', light: '#98c379', deep: '#50a14f', lightFrame: '#bee8cc' },
+  { palette: 'One Dark', name: 'Orange', light: '#d19a66', deep: '#b76b01', frame: '#964c0f', lightFrame: '#f3dac2' },
+  { palette: 'One Dark', name: 'Blue', light: '#61afef', deep: '#4078f2', lightFrame: '#cee4ff' },
   { palette: 'One Dark', name: 'Purple', light: '#c678dd', deep: '#a626a4' },
   { palette: 'One Dark', name: 'Cyan', light: '#56b6c2', deep: '#0184bc', frame: '#00707d' },
   // Everforest: light = dark theme, deep = light theme (the accents are the same for every contrast).
   // Source: https://raw.githubusercontent.com/sainnhe/everforest/master/autoload/everforest.vim
-  { palette: 'Everforest', name: 'Red', light: '#e67e80', deep: '#f85552', lightFrame: '#f6c2c3' },
-  { palette: 'Everforest', name: 'Orange', light: '#e69875', deep: '#f57d26' },
+  { palette: 'Everforest', name: 'Red', light: '#e67e80', deep: '#f85552', lightFrame: '#f2cbcd' },
+  { palette: 'Everforest', name: 'Orange', light: '#e69875', deep: '#f57d26', lightFrame: '#f5d1b2' },
   { palette: 'Everforest', name: 'Green', light: '#a7c080', deep: '#8da101', frame: '#4d6c18' },
   { palette: 'Everforest', name: 'Aqua', light: '#83c092', deep: '#35a77c' },
-  { palette: 'Everforest', name: 'Blue', light: '#7fbbb3', deep: '#3a94c5' },
-  { palette: 'Everforest', name: 'Purple', light: '#d699b6', deep: '#df69ba' },
+  { palette: 'Everforest', name: 'Blue', light: '#7fbbb3', deep: '#3a94c5', lightFrame: '#b5e3fb' },
+  { palette: 'Everforest', name: 'Purple', light: '#d699b6', deep: '#df69ba', lightFrame: '#fbd7f7' },
   // Kanagawa: light = Wave, deep = the Lotus color in the same role of themes.lua (Crystal Blue
   // fun and blue: lotusBlue4; Oni Violet keyword: lotusViolet4; Sakura Pink number: lotusPink;
   // Autumn Red red: lotusRed; Autumn Green green: lotusGreen; Surimi Orange constant: lotusOrange).
@@ -151,9 +151,9 @@ export const LIBRARY: readonly LibraryColor[] = [
   { palette: 'Kanagawa', name: 'Crystal Blue', light: '#7e9cd8', deep: '#4d699b' },
   { palette: 'Kanagawa', name: 'Oni Violet', light: '#957fb8', deep: '#624c83' },
   { palette: 'Kanagawa', name: 'Sakura Pink', light: '#d27e99', deep: '#b35b79', frame: '#90466e' },
-  { palette: 'Kanagawa', name: 'Autumn Red', light: '#c34043', deep: '#c84053', frame: '#9c3d3a' },
-  { palette: 'Kanagawa', name: 'Autumn Green', light: '#76946a', deep: '#6f894e' },
-  { palette: 'Kanagawa', name: 'Surimi Orange', light: '#ffa066', deep: '#cc6d00' }
+  { palette: 'Kanagawa', name: 'Autumn Red', light: '#c34043', deep: '#c84053', frame: '#9c3d3a', lightFrame: '#ffccd0' },
+  { palette: 'Kanagawa', name: 'Autumn Green', light: '#76946a', deep: '#6f894e', lightFrame: '#d6eccb' },
+  { palette: 'Kanagawa', name: 'Surimi Orange', light: '#ffa066', deep: '#cc6d00', lightFrame: '#fdddb9' }
 ]
 
 /** The full name of a library color, for example `Catppuccin Mauve`. */
