@@ -62,7 +62,7 @@ Each command works in the active workspace. Type `Tint:` in the command palette 
 | `Tint: Copy current color` | none | shows the hex value of the color in the command result; Orca gives plugins no clipboard call, so copy it from there |
 | `Tint: Clear workspace color` | `Mod+Alt+0` | removes the color; the workspace shows the plain base theme |
 | `Tint: Clear all workspace colors` | none | removes the colors of every workspace |
-| `Tint: Toggle light and dark` | `Mod+Alt+L` | switches Tint between its light and its dark theme at once; works in every Orca version, also with no workspace open |
+| `Tint: Toggle light and dark` | `Mod+Alt+L` | switches Tint and Orca between light and dark at once; works in every Orca version, also with no workspace open |
 | `Tint: Show color panel` | none | opens the right sidebar, or closes it when it is open; a click on the status bar item runs this command |
 
 ## The Tint panel
@@ -98,10 +98,10 @@ The panel changes the colors and the favorites through the plugin's worker, the 
 
 Tint has a light theme too: a white center pane, dark text, Orca's default light terminal colors, and a pale shade of the workspace color for the tab bar, the sidebar and the status bar. The active tab is a lighter tinted shade than the other tabs.
 
-Tint follows the light or dark mode you pick in Orca. On each color change it publishes both its light and its dark theme for the workspace color, so Orca has the right one for either mode.
+Tint follows the light or dark mode you pick in Orca. On each color change it publishes both its light and its dark theme for the workspace color, so Orca has the right one for either mode. A mode change with the same color applies only the theme of the new mode.
 
 - **Orca with the `selectMode` option of `appearance.apply` (host API 1.11 and later).** Tint publishes both themes without touching Orca's mode, so Orca shows the Tint theme of the mode you picked: Light, Dark and System all work by themselves.
-- **Older Orca (including 1.4.310).** Each theme Tint applies also sets Orca's mode, so Tint applies the theme of the mode it learned last as its final theme. Tint learns your mode from the Tint panel: open the Tint panel once after Orca starts. The panel then stays loaded while it is hidden and tells Tint each time you switch Orca between light and dark. Or run `Tint: Toggle light and dark` (`Mod+Alt+L`) to switch Tint's mode at once.
+- **Older Orca (including 1.4.310).** Each theme Tint applies also sets Orca's mode, so Tint applies the theme of the mode it learned last as its final theme. Tint learns your mode from the Tint panel: open the Tint panel once after Orca starts. The panel then asks Orca to keep it loaded while it is hidden and tells Tint each time you switch Orca between light and dark. Orca may still close a hidden panel after a long time or to make room for another one; open the Tint panel again and it reports your mode again. Or run `Tint: Toggle light and dark` (`Mod+Alt+L`) to switch Tint's mode at once.
 
 Tint keeps the mode in its storage (`dark` on first start), so it stays after Orca starts again.
 
