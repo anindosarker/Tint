@@ -1,14 +1,18 @@
-// Builds the app theme text and the terminal theme text that `appearance.apply` takes.
-// The base theme copies Orca's default dark theme; Orca's alpha colors are flattened over
-// their surface, because every value must be one fixed `#rrggbb` color.
-import { contrast, mix, readableOn, shade } from './colors'
+// Builds the app theme text and the terminal theme text that `appearance.apply` takes, in a
+// dark or a light mode (D26). Each base theme copies Orca's default theme of its mode; Orca's
+// alpha colors are flattened over their surface, because every value must be one fixed
+// `#rrggbb` color.
+import { contrast, frameColor, lightFrameColor, mix, readableOn, shade } from './colors'
 
 export interface Appearance {
-  /** JSON text of an app theme: { schemaVersion: 1, base: 'dark', tokens } */
+  /** JSON text of an app theme: { schemaVersion: 1, base: 'dark' | 'light', tokens } */
   readonly app: string
-  /** JSON text of a terminal theme: { schemaVersion: 1, mode: 'dark', terminal } */
+  /** JSON text of a terminal theme: { schemaVersion: 1, mode: the same as base, terminal } */
   readonly terminal: string
 }
+
+/** The mode of a theme: Orca's dark or light base (D26). */
+export type Mode = 'dark' | 'light'
 
 const BACKGROUND = '#0a0a0a'
 const CARD = '#171717'
@@ -193,8 +197,165 @@ function colorTokens(color: string): Record<string, string> {
   }
 }
 
-/** The theme texts for `color` (`#rrggbb`), or the plain base theme for `null`. */
-export function buildAppearance(color: string | null): Appearance {
+// ---------------------------------------------------------------------------------------------
+// The light theme (D26): Orca's default light theme, a pale frame of the workspace hue, dark text.
+
+const LIGHT_BACKGROUND = '#ffffff'
+const LIGHT_FOREGROUND = '#0a0a0a'
+const LIGHT_POPOVER = '#ffffff'
+const LIGHT_MUTED_FOREGROUND = '#696969'
+const LIGHT_WORKTREE_SIDEBAR = '#f5f5f5'
+const LIGHT_WORKTREE_SIDEBAR_ACCENT_FOREGROUND = '#171717'
+
+/** A black line at `alpha` (0 to 255) over `surface`, as one fixed color. */
+const blackOver = (surface: string, alpha: number): string => mix(surface, '#000000', alpha / 255)
+
+/** Orca's default light theme tokens (the `:root` values of Orca's stylesheet). */
+const LIGHT_BASE_TOKENS: Readonly<Record<string, string>> = {
+  '--background': LIGHT_BACKGROUND,
+  '--editor-surface': '#ffffff',
+  '--foreground': LIGHT_FOREGROUND,
+  '--card': '#ffffff',
+  '--card-foreground': '#0a0a0a',
+  '--popover': LIGHT_POPOVER,
+  '--popover-foreground': '#0a0a0a',
+  '--primary': '#171717',
+  '--primary-foreground': '#fafafa',
+  '--secondary': '#f5f5f5',
+  '--secondary-foreground': '#171717',
+  '--muted': '#f5f5f5',
+  '--muted-foreground': LIGHT_MUTED_FOREGROUND,
+  '--accent': '#f5f5f5',
+  '--accent-foreground': '#171717',
+  '--border': '#e5e5e5',
+  '--input': '#e5e5e5',
+  '--ring': '#a1a1a1',
+  // Orca light `#00000024` and `#00000012`, flattened over the popover.
+  '--floating-border': blackOver(LIGHT_POPOVER, 0x24),
+  '--menu-separator': blackOver(LIGHT_POPOVER, 0x12),
+  '--chart-1': '#90c5ff',
+  '--sidebar': '#fafafa',
+  '--sidebar-foreground': '#0a0a0a',
+  '--sidebar-primary': '#171717',
+  '--sidebar-primary-foreground': '#fafafa',
+  '--sidebar-accent': '#f5f5f5',
+  '--sidebar-accent-foreground': '#171717',
+  '--sidebar-border': '#e5e5e5',
+  '--sidebar-ring': '#a1a1a1',
+  '--worktree-sidebar': LIGHT_WORKTREE_SIDEBAR,
+  '--worktree-sidebar-foreground': LIGHT_FOREGROUND,
+  '--worktree-sidebar-accent': '#eaeaea',
+  '--worktree-sidebar-accent-foreground': LIGHT_WORKTREE_SIDEBAR_ACCENT_FOREGROUND,
+  '--worktree-sidebar-border': '#e5e5e5',
+  '--worktree-sidebar-section-divider': '#d4d4d8',
+  '--worktree-sidebar-ring': '#a1a1a1',
+  '--split-divider': '#868690',
+  '--split-divider-hover': '#71717a'
+}
+
+/** Orca's default light terminal, "Builtin Tango Light". The same for every color. */
+const LIGHT_TERMINAL_COLORS: Readonly<Record<string, string>> = {
+  background: '#ffffff',
+  foreground: '#2e3434',
+  cursor: '#2e3434',
+  cursorAccent: '#ffffff',
+  selectionBackground: '#accef7',
+  selectionForeground: '#2e3434',
+  black: '#2e3436',
+  red: '#cc0000',
+  green: '#4e9a06',
+  yellow: '#8e7700',
+  blue: '#3465a4',
+  magenta: '#75507b',
+  cyan: '#05727e',
+  white: '#6a6a6a',
+  brightBlack: '#555753',
+  brightRed: '#ef2929',
+  brightGreen: '#1b7a1b',
+  brightYellow: '#6d5a00',
+  brightBlue: '#204a87',
+  brightMagenta: '#ad7fa8',
+  brightCyan: '#034b50',
+  brightWhite: '#3d3d3d'
+}
+
+const LIGHT_TERMINAL_TEXT = JSON.stringify({ schemaVersion: 1, mode: 'light', terminal: LIGHT_TERMINAL_COLORS })
+
+/**
+ * The share of the pale frame color in the light frame surface (sidebar, status bar, left top
+ * row and active tab): the frame color mixed this far over white, so the surface is a lighter
+ * tinted shade than the tab bar.
+ */
+export const LIGHT_SURFACE_MIX = 0.55
+/** The share of the workspace color in the light active workspace card, over the surface. */
+export const LIGHT_ACTIVE_CARD_MIX = 0.2
+/** The share of the workspace color in the light divider lines, over the pale frame color. */
+export const LIGHT_LINE_MIX = 0.45
+/** The share of the workspace color in the light active card border, over the surface. */
+export const LIGHT_ACTIVE_BORDER_MIX = 0.6
+
+/**
+ * The light tokens that carry the workspace color `color` (`#rrggbb`), with `frame` the pale
+ * frame color (D26):
+ * - tab bar and inactive tabs: `frame`, with dark text (black mixed 70% over it, more until 4.5);
+ * - frame surface (sidebar, status bar, left top row): `frame` mixed 55% over white, a lighter
+ *   tinted shade, walked toward white until the sidebar and status bar text stay readable;
+ * - deep color: the workspace color when it keeps 3 to 1 on that surface (every preset and
+ *   library color does), else `frameColor(color)`, the same hue at OKLCH lightness 0.40 to 0.50;
+ * - active tab: that lighter surface with the dark foreground, so it stands out from the
+ *   deeper inactive tabs; its line is the deep color, darker until 3 to 1;
+ * - active card: the deep color mixed 20% over the surface, its border 60%;
+ * - lines: the deep color mixed 45% over `frame`; the divider hover line is the deep color.
+ */
+function lightColorTokens(color: string, frame: string): Record<string, string> {
+  const text: Ink = [LIGHT_FOREGROUND, MIN_CONTRAST]
+  const surface = readableMix(LIGHT_BACKGROUND, frame, Math.round(LIGHT_SURFACE_MIX * 100), 0, [
+    text,
+    [LIGHT_MUTED_FOREGROUND, MIN_MUTED_CONTRAST]
+  ])
+  const deep = contrast(color, surface) >= MIN_INDICATOR_CONTRAST ? color : frameColor(color)
+  const line = mix(frame, deep, LIGHT_LINE_MIX)
+  return {
+    '--tab-bar': frame,
+    '--tab-inactive': frame,
+    '--tab-inactive-foreground': readableMix(frame, readableOn(frame), 70, 100, [[frame, MIN_CONTRAST]]),
+    '--tab-active': surface,
+    '--tab-active-foreground': LIGHT_FOREGROUND,
+    '--tab-active-indicator': readableMix(deep, '#000000', 0, 100, [[surface, MIN_INDICATOR_CONTRAST]]),
+    '--worktree-sidebar': surface,
+    '--worktree-sidebar-foreground': LIGHT_FOREGROUND,
+    '--worktree-sidebar-active': readableMix(surface, deep, Math.round(LIGHT_ACTIVE_CARD_MIX * 100), 0, [text]),
+    // Orca light #eaeaea on #f5f5f5: about 4.5% black over the surface.
+    '--worktree-sidebar-accent': readableMix(surface, '#000000', 4, 0, [
+      [LIGHT_WORKTREE_SIDEBAR_ACCENT_FOREGROUND, MIN_CONTRAST]
+    ]),
+    // Orca light #d4d4d8 on #f5f5f5: about 13% black over the surface.
+    '--worktree-sidebar-section-divider': blackOver(surface, 0x22),
+    // Orca light #a1a1a1 on #f5f5f5: about 34% black over the surface.
+    '--worktree-sidebar-ring': readableMix(surface, '#000000', 34, 100, [[surface, MIN_RING_CONTRAST]]),
+    '--worktree-sidebar-active-border': mix(surface, deep, LIGHT_ACTIVE_BORDER_MIX),
+    '--sidebar-border': line,
+    '--worktree-sidebar-border': line,
+    '--split-divider': line,
+    '--split-divider-hover': deep
+  }
+}
+
+/**
+ * The theme texts for `color` (`#rrggbb`), or the plain base theme for `null`, in `mode` (D26).
+ * The dark output is the theme of D3, D4, D20 and D24. In light mode the frame is
+ * `lightFrame` when given (a tuned value of a library color), else `lightFrameColor(color)`.
+ */
+export function buildAppearance(color: string | null, mode: Mode = 'dark', lightFrame?: string): Appearance {
+  if (mode === 'light') {
+    const tokens = color
+      ? { ...LIGHT_BASE_TOKENS, ...lightColorTokens(color, lightFrame ?? lightFrameColor(color)) }
+      : { ...LIGHT_BASE_TOKENS }
+    return {
+      app: JSON.stringify({ schemaVersion: 1, base: 'light', tokens }),
+      terminal: LIGHT_TERMINAL_TEXT
+    }
+  }
   const tokens = color ? { ...BASE_TOKENS, ...colorTokens(color) } : { ...BASE_TOKENS }
   return {
     app: JSON.stringify({ schemaVersion: 1, base: 'dark', tokens }),

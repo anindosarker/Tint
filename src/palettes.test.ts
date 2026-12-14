@@ -1,9 +1,10 @@
 import { assert, test } from 'orca/testing'
-import { DEFAULT_FAVORITES, PRESETS, contrast, frameColor, mix, readableOn, toOklch } from './colors'
+import { DEFAULT_FAVORITES, PRESETS, contrast, frameColor, lightFrameColor, mix, readableOn, toOklch } from './colors'
 import {
   CHECKED_PAIRS,
   LIBRARY,
   V1_APPLIED,
+  appearanceOf,
   appliedOfLight,
   calmOf,
   PALETTES,
@@ -12,6 +13,7 @@ import {
   fitsWindow,
   fullName,
   libraryColorOf,
+  lightFrameOf,
   randomLibraryColor,
   windowColor,
   windowLibrary
@@ -264,4 +266,49 @@ test('calmOf moves a color saved by Tint 1.0.0 to its color now, else undefined 
   assert.equal(calmOf('#7b2fa8'), '#753c86')
   assert.equal(calmOf('#ff6600'), undefined)
   assert.equal(calmOf('#44419a'), undefined)
+})
+
+function lightTokensOf(color: string): Record<string, string> {
+  return (JSON.parse(appearanceOf(color, 'light').app) as { tokens: Record<string, string> }).tokens
+}
+
+test('light: every preset and library color passes every checked pair, a lighter active tab and a line at 3 (D26)', () => {
+  const colors = [
+    ...PRESETS.map((preset) => [preset.name, preset.hex]),
+    ...windowLibrary().map((color) => [fullName(color), color.applied])
+  ]
+  assert.equal(colors.length, 68)
+  for (const [name, hex] of colors) {
+    const tokens = lightTokensOf(hex)
+    assert.equal(tokens['--tab-bar'], lightFrameOf(hex), `${name} pale frame`)
+    for (const [surface, text] of CHECKED_PAIRS) {
+      assert.ok(contrast(tokens[surface], tokens[text]) >= 4.5, `${name} ${hex} ${surface} ${text}`)
+    }
+    assert.notEqual(tokens['--tab-active'], tokens['--tab-inactive'], `${name} active tab differs`)
+    assert.equal(tokens['--tab-active'], tokens['--worktree-sidebar'], `${name} active tab is the lighter surface`)
+    assert.ok(toOklch(tokens['--tab-active'])[0] > toOklch(tokens['--tab-inactive'])[0], `${name} active tab lighter`)
+    assert.ok(contrast(tokens['--tab-active-indicator'], tokens['--tab-active']) >= 3, `${name} line`)
+    // Every preset and library color is deep enough for the line as it is.
+    assert.equal(tokens['--tab-active-indicator'], hex, `${name} line is the color`)
+    assert.ok(contrast(tokens['--foreground'], tokens['--worktree-sidebar']) >= 4.5, `${name} status bar text`)
+    assert.ok(contrast(tokens['--muted-foreground'], tokens['--worktree-sidebar']) >= 3, `${name} muted status bar text`)
+  }
+})
+
+test('light: the frame is lightFrameColor of the applied color, or a tuned lightFrame in the pale band (D26)', () => {
+  for (const color of windowLibrary()) {
+    const frame = lightFrameOf(color.applied)
+    if (color.lightFrame) {
+      assert.equal(frame, color.lightFrame, fullName(color))
+      assert.match(color.lightFrame, /^#[0-9a-f]{6}$/)
+      const [lightness, chroma] = toOklch(color.lightFrame)
+      assert.ok(lightness >= 0.8 && lightness <= 0.95 && chroma <= 0.08, `${fullName(color)} tuned light frame`)
+    } else {
+      assert.equal(frame, lightFrameColor(color.applied), fullName(color))
+    }
+  }
+  assert.equal(lightFrameOf('#ff6600'), lightFrameColor('#ff6600'))
+  // appearanceOf is buildAppearance in dark mode and with no color.
+  assert.equal(appearanceOf('#44419a').app, buildAppearance('#44419a').app)
+  assert.equal(appearanceOf(null, 'light').app, buildAppearance(null, 'light').app)
 })

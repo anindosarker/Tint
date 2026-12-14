@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { PRESETS, contrast, mix } from './colors'
+import { PRESETS, contrast, lightFrameColor, mix, toOklch } from './colors'
 import { buildAppearance } from './theme'
 
 const HEX = /^#[0-9a-f]{6}$/
@@ -201,5 +201,233 @@ test('a pale color that cannot keep white text keeps the old active tab (D22), a
     assert.notEqual(tokens['--tab-active'], tokens['--worktree-sidebar'], color)
     assert.ok(contrast(tokens['--tab-inactive'], tokens['--tab-active-foreground']) >= 4.5, color)
     assert.ok(contrast(tokens['--tab-active'], tokens['--tab-active-foreground']) >= 4.5, color)
+  }
+})
+
+// ---------------------------------------------------------------------------------------------
+// Light theme (D26).
+
+/** A 53-bit hash of a text (cyrb53), to compare the dark output with the one before D26. */
+function hashOf(text: string): string {
+  let h1 = 0xdeadbeef
+  let h2 = 0x41c6ce57
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index)
+    h1 = Math.imul(h1 ^ code, 2654435761)
+    h2 = Math.imul(h2 ^ code, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, '0')
+}
+
+/**
+ * The hash of `app + '\n' + terminal` of the dark output before D26 (commit 68e2cd8), for no
+ * color, the 8 presets, the applied color of each of the 60 library colors and 7 custom colors.
+ */
+const DARK_BEFORE: readonly (readonly [string, string])[] = [
+  ['none', '1d1c30d5e3a3e7'], // none
+  ['#44419a', '0be0a338c5045a'], // Preset Indigo
+  ['#1a6e9c', '1b96d286fa20cb'], // Preset Ocean
+  ['#2b6a3a', '026c538f7ace13'], // Preset Forest
+  ['#753c86', '0ff03bfa1a0967'], // Preset Plum
+  ['#a3431b', '0fc67aed739fa6'], // Preset Rust
+  ['#8b2b42', '0193283366638d'], // Preset Crimson
+  ['#0b6e6e', '131a149e116ffc'], // Preset Teal
+  ['#8a6d0b', '1269bb33afe350'], // Preset Gold
+  ['#6c50a3', '1b4aa9d64ab512'], // Catppuccin Mauve
+  ['#9f3e44', '1523a398daee53'], // Catppuccin Red
+  ['#9d451d', '098fa6e8de31d6'], // Catppuccin Peach
+  ['#347426', '1dbd0bee6aa013'], // Catppuccin Green
+  ['#006787', '1032e80306a6bc'], // Catppuccin Sapphire
+  ['#3860ac', '114bd6691532eb'], // Catppuccin Blue
+  ['#8b2d25', '03c2d1d19a03c1'], // Gruvbox Red
+  ['#55660c', '12d7c290790cfb'], // Gruvbox Green
+  ['#076678', '05a0fb2bdb7fac'], // Gruvbox Blue
+  ['#8f3f71', '1ed05fafd04e36'], // Gruvbox Purple
+  ['#38714f', '007ce80a32e3c4'], // Gruvbox Aqua
+  ['#9e4323', '1b800ebb63b1d0'], // Gruvbox Orange
+  ['#356c7a', '002cf82fe7f002'], // Nord Frost
+  ['#43658f', '036c2700f096cd'], // Nord Blue
+  ['#9b414c', '11a5bedb1b681e'], // Nord Red
+  ['#914e39', '1981b01afb86cc'], // Nord Orange
+  ['#546c3e', '1ffc5ea2a082f6'], // Nord Green
+  ['#814979', '0f6414039b9910'], // Nord Purple
+  ['#714ea0', '0b654f66579c5c'], // Dracula Purple
+  ['#954071', '142960c90da327'], // Dracula Pink
+  ['#a03f3d', '1157d24e32926b'], // Dracula Red
+  ['#995011', '03ec064dd13243'], // Dracula Orange
+  ['#1c7635', '08565525ffbdd4'], // Dracula Green
+  ['#006a7b', '1a0718f4be6a77'], // Dracula Cyan
+  ['#2e62ab', '132ce27994d966'], // Tokyo Night Blue
+  ['#006c91', '189f0e9d9b9bb1'], // Tokyo Night Cyan
+  ['#6e4fa1', '1919b88019b1e7'], // Tokyo Night Magenta
+  ['#9e3e50', '1cbfed1dac5da5'], // Tokyo Night Red
+  ['#954d00', '140325e50d5f70'], // Tokyo Night Orange
+  ['#516d32', '0620f8ac62fcda'], // Tokyo Night Green
+  ['#93465d', '159c6f72a8d4e9'], // Rosé Pine Love
+  ['#8b6400', '089c7aad2f31aa'], // Rosé Pine Gold
+  ['#9c666b', '0a479361b2dbb4'], // Rosé Pine Rose
+  ['#1c5979', '02b985619f3075'], // Rosé Pine Pine
+  ['#277676', '14071a854cffd4'], // Rosé Pine Foam
+  ['#715391', '0a1b226c3335ed'], // Rosé Pine Iris
+  ['#9c4d11', '0589098ee9db4c'], // Solarized Orange
+  ['#99383f', '1359d76822b68b'], // Solarized Red
+  ['#993e65', '1103b0dde6bb47'], // Solarized Magenta
+  ['#5558a9', '1062c45c68942d'], // Solarized Violet
+  ['#0068a5', '12dd45239b5e50'], // Solarized Blue
+  ['#00726b', '12234df6975635'], // Solarized Cyan
+  ['#a04036', '0f8e7a71b95df8'], // One Dark Red
+  ['#2c752c', '0f7a894da2505b'], // One Dark Green
+  ['#964c0f', '1e1d1db809cadf'], // One Dark Orange
+  ['#3b5fac', '05bb809fc9d65e'], // One Dark Blue
+  ['#8a4487', '1767f7daa9a9a8'], // One Dark Purple
+  ['#00707d', '03efb7fc3c8a3f'], // One Dark Cyan
+  ['#9f3f3b', '1a93a6db75a1cb'], // Everforest Red
+  ['#9b4802', '02ed2c5e4d6cf6'], // Everforest Orange
+  ['#4d6c18', '09825cb2eaf204'], // Everforest Green
+  ['#007552', '0facce7b19048e'], // Everforest Aqua
+  ['#006b98', '03bfc9614404fb'], // Everforest Blue
+  ['#924179', '1258456c737588'], // Everforest Purple
+  ['#476394', '0e9d08c535270b'], // Kanagawa Crystal Blue
+  ['#624c83', '05b3c58233c278'], // Kanagawa Oni Violet
+  ['#90466e', '0b9e5f15e04853'], // Kanagawa Sakura Pink
+  ['#9c3d3a', '0f0f5277489666'], // Kanagawa Autumn Red
+  ['#546c32', '1901ffacd16787'], // Kanagawa Autumn Green
+  ['#944e00', '103eb072f7ade8'], // Kanagawa Surimi Orange
+  ['#ffff00', '170f91ce1cbecf'], // custom
+  ['#cba6f7', '1f509d27bf264d'], // custom
+  ['#ffffff', '0f8e9504aaf2ac'], // custom
+  ['#777777', '16b43aa5ab99cf'], // custom
+  ['#000000', '059d96de16bb6e'], // custom
+  ['#000080', '1e95d779dadbea'], // custom
+  ['#123456', '0ac4f98843e59d'], // custom
+]
+
+test('the dark output is byte for byte the output before the light theme (D26)', () => {
+  assert.equal(DARK_BEFORE.length, 76)
+  for (const [color, hash] of DARK_BEFORE) {
+    const value = color === 'none' ? null : color
+    for (const appearance of [buildAppearance(value), buildAppearance(value, 'dark')]) {
+      assert.equal(hashOf(`${appearance.app}\n${appearance.terminal}`), hash, color)
+    }
+  }
+})
+
+test('the light base theme is Orca light: base light, white pane, dark text, Tango Light terminal', () => {
+  const { app, terminal } = buildAppearance(null, 'light')
+  const parsed = parse(app)
+  assert.equal(parsed.schemaVersion, 1)
+  assert.equal(parsed.base, 'light')
+  assert.equal('background' in parsed, false)
+  const tokens = parsed.tokens as Record<string, string>
+  assert.deepEqual(Object.keys(tokens).sort(), Object.keys(tokensOf(buildAppearance(null).app)).sort())
+  assert.equal(tokens['--background'], '#ffffff')
+  assert.equal(tokens['--foreground'], '#0a0a0a')
+  assert.equal(tokens['--card'], '#ffffff')
+  assert.equal(tokens['--muted-foreground'], '#696969')
+  assert.equal(tokens['--border'], '#e5e5e5')
+  assert.equal(tokens['--worktree-sidebar'], '#f5f5f5')
+  assert.equal(tokens['--worktree-sidebar-foreground'], '#0a0a0a')
+  assert.equal(tokens['--worktree-sidebar-accent'], '#eaeaea')
+  assert.equal(tokens['--split-divider'], '#868690')
+  // Orca light #00000024 and #00000012 over #ffffff.
+  assert.equal(tokens['--floating-border'], '#dbdbdb')
+  assert.equal(tokens['--menu-separator'], '#ededed')
+  assert.equal(tokens['--tab-bar'], undefined)
+  for (const [token, value] of Object.entries(tokens)) {
+    assert.match(value, HEX, token)
+  }
+  const term = parse(terminal)
+  assert.equal(term.schemaVersion, 1)
+  assert.equal(term.mode, 'light')
+  const colors = term.terminal as Record<string, string>
+  assert.equal(colors.background, '#ffffff')
+  assert.equal(colors.foreground, '#2e3434')
+  assert.equal(colors.red, '#cc0000')
+  for (const key of ['background', 'foreground', ...ANSI]) {
+    assert.match(colors[key], HEX, key)
+  }
+})
+
+test('a light theme has base light, a light terminal, the same for every color, and fixed hex colors', () => {
+  for (const color of [null, '#123456', '#ffff00', '#000080', '#ffffff', '#000000', ...PRESETS.map((preset) => preset.hex)]) {
+    const { app, terminal } = buildAppearance(color, 'light')
+    assert.equal(parse(app).base, 'light', `${color}`)
+    assert.equal(parse(terminal).mode, 'light', `${color}`)
+    assert.equal(terminal, buildAppearance(null, 'light').terminal, `${color}`)
+    for (const [token, value] of Object.entries(tokensOf(app))) {
+      assert.match(value, HEX, `${color} ${token}`)
+    }
+    assert.ok(new TextEncoder().encode(app).length < 16384)
+  }
+})
+
+/** The light tokens of Preset Indigo `#44419a` that differ from the light base theme. */
+const LIGHT_INDIGO = {
+  '--sidebar-border': '#8d8fce',
+  '--worktree-sidebar': '#e1e4fb',
+  '--worktree-sidebar-accent': '#d8dbf1',
+  '--worktree-sidebar-border': '#8d8fce',
+  '--worktree-sidebar-section-divider': '#c3c6da',
+  '--worktree-sidebar-ring': '#9596a6',
+  '--split-divider': '#8d8fce',
+  '--split-divider-hover': '#44419a',
+  '--tab-bar': '#c9cef8',
+  '--tab-inactive': '#c9cef8',
+  '--tab-inactive-foreground': '#3c3e4a',
+  '--tab-active': '#e1e4fb',
+  '--tab-active-foreground': '#0a0a0a',
+  '--tab-active-indicator': '#44419a',
+  '--worktree-sidebar-active': '#c2c3e8',
+  '--worktree-sidebar-active-border': '#8382c1'
+}
+
+test('a light color frame: the pale tab bar, a lighter tinted surface and active tab, dark text (D26)', () => {
+  const tokens = tokensOf(buildAppearance('#44419a', 'light').app)
+  const frame = lightFrameColor('#44419a')
+  assert.equal(tokens['--tab-bar'], frame)
+  assert.equal(tokens['--tab-inactive'], frame)
+  assert.equal(tokens['--worktree-sidebar'], mix('#ffffff', frame, 0.55))
+  assert.equal(tokens['--tab-active'], tokens['--worktree-sidebar'])
+  assert.equal(tokens['--tab-active-foreground'], '#0a0a0a')
+  assert.equal(tokens['--tab-active-indicator'], '#44419a')
+  assert.equal(tokens['--background'], '#ffffff')
+  assert.deepEqual(
+    Object.fromEntries(
+      Object.entries(tokens).filter(([token, value]) => value !== tokensOf(buildAppearance(null, 'light').app)[token])
+    ),
+    LIGHT_INDIGO
+  )
+})
+
+test('a tuned light frame replaces lightFrameColor in light mode only', () => {
+  const tuned = tokensOf(buildAppearance('#44419a', 'light', '#d0d0f0').app)
+  assert.equal(tuned['--tab-bar'], '#d0d0f0')
+  assert.equal(tuned['--tab-inactive'], '#d0d0f0')
+  assert.equal(buildAppearance('#44419a', 'dark').app, buildAppearance('#44419a').app)
+})
+
+test('light: every checked pair at 4.5, the active tab lighter than the inactive tabs, its line at 3 (D26)', () => {
+  const pairs = [
+    ['--tab-inactive', '--tab-inactive-foreground'],
+    ['--tab-inactive', '--tab-active-foreground'],
+    ['--tab-active', '--tab-active-foreground'],
+    ['--worktree-sidebar', '--worktree-sidebar-foreground'],
+    ['--worktree-sidebar-active', '--worktree-sidebar-foreground'],
+    ['--worktree-sidebar-accent', '--worktree-sidebar-accent-foreground']
+  ]
+  for (const color of [...PRESETS.map((preset) => preset.hex), '#ffff00', '#777777', '#ffffff', '#000000', '#000080', '#cba6f7']) {
+    const tokens = tokensOf(buildAppearance(color, 'light').app)
+    for (const [surface, text] of pairs) {
+      assert.ok(contrast(tokens[surface], tokens[text]) >= 4.5, `${color} ${surface} ${text}`)
+    }
+    assert.notEqual(tokens['--tab-active'], tokens['--tab-inactive'], `${color} active tab differs`)
+    assert.ok(toOklch(tokens['--tab-active'])[0] > toOklch(tokens['--tab-inactive'])[0], `${color} active tab lighter`)
+    assert.ok(contrast(tokens['--tab-active-indicator'], tokens['--tab-active']) >= 3, `${color} line`)
+    assert.ok(contrast(tokens['--foreground'], tokens['--worktree-sidebar']) >= 4.5, `${color} status bar text`)
+    assert.ok(contrast(tokens['--muted-foreground'], tokens['--worktree-sidebar']) >= 3, `${color} muted status bar text`)
+    assert.ok(contrast(tokens['--worktree-sidebar-ring'], tokens['--worktree-sidebar']) >= 2, `${color} ring`)
+    assert.ok(contrast(tokens['--worktree-sidebar-active'], tokens['--worktree-sidebar']) > 1.1, `${color} active card shows`)
   }
 })

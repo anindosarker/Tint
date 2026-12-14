@@ -9,6 +9,7 @@ import {
   adjustLightness,
   contrast,
   frameColor,
+  lightFrameColor,
   mix,
   movedPresetOf,
   nameOf,
@@ -16,7 +17,7 @@ import {
   readableOn,
   type FavoriteSlot
 } from './colors'
-import { buildAppearance } from './theme'
+import { buildAppearance, type Appearance, type Mode } from './theme'
 
 export interface LibraryColor {
   readonly palette: string
@@ -34,6 +35,12 @@ export interface LibraryColor {
    * alone fails the judge of D20. Most colors have none.
    */
   readonly frame?: string
+  /**
+   * A tuned pale frame color of the light theme, `#rrggbb` in lower case, that replaces
+   * `lightFrameColor(applied)` when the light band alone fails the judge of D26. Most colors
+   * have none.
+   */
+  readonly lightFrame?: string
 }
 
 /** The palettes, in the order the panel shows them. */
@@ -204,6 +211,23 @@ let computed: readonly WindowLibraryColor[] | null = null
 export function windowLibrary(): readonly WindowLibraryColor[] {
   computed ??= LIBRARY.map((color) => ({ ...color, applied: windowColor(color.frame ?? frameColor(color.deep)) }))
   return computed
+}
+
+/**
+ * The pale frame of the light theme for the applied color `hex` (D26): the tuned `lightFrame`
+ * of the library color Tint applies as `hex`, else `lightFrameColor(hex)`.
+ */
+export function lightFrameOf(hex: string): string {
+  return windowLibrary().find((color) => color.applied === hex)?.lightFrame ?? lightFrameColor(hex)
+}
+
+/**
+ * The theme texts for the applied color `hex` (or `null`, the plain base theme) in `mode`: in
+ * light mode with the tuned light frame of a library color (D26). Callers use this, not
+ * `buildAppearance`, so a tuned `lightFrame` reaches the window.
+ */
+export function appearanceOf(hex: string | null, mode: Mode = 'dark'): Appearance {
+  return mode === 'light' && hex ? buildAppearance(hex, 'light', lightFrameOf(hex)) : buildAppearance(hex, mode)
 }
 
 /** True when `hex` is one of the colors of `color`: the applied color, `light` or `deep`. */
