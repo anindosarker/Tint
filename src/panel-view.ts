@@ -12,6 +12,7 @@
 import { FAVORITE_COUNT, MAX_NAME_LENGTH, parseHex, readableOn } from './colors'
 import { PALETTES, libraryColorOf, windowLibrary, type WindowLibraryColor } from './palettes'
 import type { TintState } from './protocol'
+import type { Mode } from './theme'
 
 /** The picker color when the field and the workspace have no color. */
 export const DEFAULT_PICK = '#44419a'
@@ -716,8 +717,6 @@ section { min-width: 0; }
 // `theme` event, waits until they settle and then compares the mode of Orca's theme with the
 // stored mode. Tint publishes the other mode first and the stored mode last, so the events of
 // its own apply settle on the stored mode and send nothing.
-
-export type Mode = TintState['mode']
 
 /** How long the theme events must be quiet before the panel compares the mode, in milliseconds. */
 export const THEME_SETTLE_MS = 600
