@@ -309,10 +309,10 @@ test('dark: a dark color gets a distinct active tab of the same hue, readable te
   const mid = tokensOf('#5a2030')
   assert.ok(contrast(mid['--tab-active'], '#ffffff') > contrast(mid['--worktree-sidebar'], '#ffffff'), 'darker shade')
   assert.ok(contrast(mid['--tab-active'], '#5a2030') >= ACTIVE_TAB_MIN_FILL_CONTRAST, 'darker shade fill contrast')
-  // The light theme has no D29 step: its active tab is the lighter surface.
+  // The light theme has no D29 step: its active tab is the white pane (D30).
   for (const hex of ['#242352', '#000000']) {
     const light = (JSON.parse(buildAppearance(hex, 'light').app) as { tokens: Record<string, string> }).tokens
-    assert.equal(light['--tab-active'], light['--worktree-sidebar'], `${hex} light active tab`)
+    assert.equal(light['--tab-active'], '#ffffff', `${hex} light active tab`)
   }
 })
 
@@ -336,7 +336,7 @@ test('calmOf moves a color saved by Tint 1.0.0 to its color now, else undefined 
   assert.equal(calmOf('#44419a'), undefined)
 })
 
-test('light: every preset and library color passes every checked pair, a lighter active tab and a line at 4 (D26)', () => {
+test('light: every preset and library color passes every checked pair, a white active tab and a line at 4 (D26, D30)', () => {
   const colors = [
     ...PRESETS.map((preset) => [preset.name, preset.hex]),
     ...windowLibrary().map((color) => [fullName(color), color.applied])
@@ -361,7 +361,12 @@ test('light: every preset and library color passes every checked pair, a lighter
       assert.ok(contrast(tokens[surface], tokens[text]) >= 4.5, `${name} ${hex} ${surface} ${text}`)
     }
     assert.notEqual(tokens['--tab-active'], tokens['--tab-inactive'], `${name} active tab differs`)
-    assert.equal(tokens['--tab-active'], tokens['--worktree-sidebar'], `${name} active tab is the lighter surface`)
+    // D30: the active tab is the white of the center pane, the inactive tabs keep the pale frame.
+    assert.equal(tokens['--tab-active'], '#ffffff', `${name} active tab is the white pane`)
+    assert.equal(tokens['--tab-active'], tokens['--background'], `${name} active tab is the pane color`)
+    assert.equal(tokens['--tab-inactive'], lightFrameOf(hex), `${name} inactive tab is the pale frame`)
+    assert.ok(contrast(tokens['--tab-active'], tokens['--tab-active-foreground']) >= 4.5, `${name} active text`)
+    assert.ok(contrast(tokens['--tab-active-indicator'], tokens['--tab-active']) >= 3, `${name} line at 3`)
     assert.ok(toOklch(tokens['--tab-active'])[0] > toOklch(tokens['--tab-inactive'])[0], `${name} active tab lighter`)
     assert.ok(contrast(tokens['--tab-active-indicator'], tokens['--tab-active']) >= LIGHT_MIN_INDICATOR_CONTRAST, `${name} line`)
     // The line is the color, or the color darkened just enough to keep 4 (Rosé Pine Rose, Gold).

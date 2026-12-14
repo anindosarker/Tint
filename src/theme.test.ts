@@ -386,20 +386,20 @@ const LIGHT_INDIGO = {
   '--tab-bar': '#c9cef8',
   '--tab-inactive': '#c9cef8',
   '--tab-inactive-foreground': '#3c3e4a',
-  '--tab-active': '#e1e4fb',
+  '--tab-active': '#ffffff',
   '--tab-active-foreground': '#0a0a0a',
   '--tab-active-indicator': '#44419a',
   '--worktree-sidebar-active': '#c2c3e8',
   '--worktree-sidebar-active-border': '#8382c1'
 }
 
-test('a light color frame: the pale tab bar, a lighter tinted surface and active tab, dark text (D26)', () => {
+test('a light color frame: the pale tab bar, a lighter tinted surface, a white active tab, dark text (D26, D30)', () => {
   const tokens = tokensOf(buildAppearance('#44419a', 'light').app)
   const frame = lightFrameColor('#44419a')
   assert.equal(tokens['--tab-bar'], frame)
   assert.equal(tokens['--tab-inactive'], frame)
   assert.equal(tokens['--worktree-sidebar'], mix('#ffffff', frame, LIGHT_SURFACE_MIX))
-  assert.equal(tokens['--tab-active'], tokens['--worktree-sidebar'])
+  assert.equal(tokens['--tab-active'], tokens['--background'])
   assert.equal(tokens['--tab-active-foreground'], '#0a0a0a')
   assert.equal(tokens['--tab-active-indicator'], '#44419a')
   assert.equal(tokens['--worktree-sidebar-active'], mix(tokens['--worktree-sidebar'], '#44419a', LIGHT_ACTIVE_CARD_MIX))
