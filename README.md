@@ -12,7 +12,8 @@ The idea comes from the Peacock extension for VS Code.
 
 - It saves one color for each workspace. The color stays after Orca starts again.
 - When you switch to a workspace, Tint colors the top bar (tab bar), the dividers at the window edge and the card of the active workspace in the sidebar. The active tab gets the same dark shade of the color as the left sidebar, with white text and a line in a light shade of the color, so it stands out from the brighter other tabs and stays in the color family; a very pale custom color keeps a lightly mixed active tab, because Orca needs dark text on it. The left sidebar, the left top row, the status bar and the gutter around the center pane get a dark shade of the color. The status bar shows the color name (the favorite, preset or library name, else the hex value), for example `● Indigo`. A workspace with no color shows `● Tint`. Click the item to open the right sidebar, and click it again to close it.
-- A workspace with no color shows the plain Tint dark theme.
+- A workspace with no color shows the plain Tint base theme: Orca dark, or Orca light in light mode.
+- Tint follows Orca's light or dark mode, see [Light mode](#light-mode).
 
 ## Favorites
 
@@ -61,6 +62,7 @@ Each command works in the active workspace. Type `Tint:` in the command palette 
 | `Tint: Copy current color` | none | shows the hex value of the color in the command result; Orca gives plugins no clipboard call, so copy it from there |
 | `Tint: Clear workspace color` | `Mod+Alt+0` | removes the color; the workspace shows the plain base theme |
 | `Tint: Clear all workspace colors` | none | removes the colors of every workspace |
+| `Tint: Toggle light and dark` | `Mod+Alt+L` | switches Tint between its light and its dark theme at once; works in every Orca version, also with no workspace open |
 | `Tint: Show color panel` | none | opens the right sidebar, or closes it when it is open; a click on the status bar item runs this command |
 
 ## The Tint panel
@@ -90,11 +92,24 @@ The panel shows each color as a color. One click applies a color. From top to bo
 
 The panel changes the colors and the favorites through the plugin's worker, the same way as the commands, so the panel and the commands always show the same state. With no active workspace the panel shows `No workspace is active.` and its controls are disabled. The panel uses the colors of your Orca theme for its own surfaces and text.
 
+## Light mode
+
+![An Orca window in light mode, tinted Catppuccin Mauve](assets/screenshots/windows-light.png)
+
+Tint has a light theme too: a white center pane, dark text, Orca's default light terminal colors, and a pale shade of the workspace color for the tab bar, the sidebar and the status bar. The active tab is a lighter tinted shade than the other tabs.
+
+Tint follows the light or dark mode you pick in Orca. On each color change it publishes both its light and its dark theme for the workspace color, so Orca has the right one for either mode.
+
+- **Orca with the `selectMode` option of `appearance.apply` (host API 1.11 and later).** Tint publishes both themes without touching Orca's mode, so Orca shows the Tint theme of the mode you picked: Light, Dark and System all work by themselves.
+- **Older Orca (including 1.4.310).** Each theme Tint applies also sets Orca's mode, so Tint applies the theme of the mode it learned last as its final theme. Tint learns your mode from the Tint panel: open the Tint panel once after Orca starts. The panel then stays loaded while it is hidden and tells Tint each time you switch Orca between light and dark. Or run `Tint: Toggle light and dark` (`Mod+Alt+L`) to switch Tint's mode at once.
+
+Tint keeps the mode in its storage (`dark` on first start), so it stays after Orca starts again.
+
 ## Important: Tint replaces your theme
 
-Tint applies its own dark theme as the app theme, the editor theme and the terminal theme. It replaces the theme you selected in Orca, and it does not put your theme back. To get your theme back, disable Tint and select your theme again in Settings.
+Tint applies its own light and dark themes as the app theme, the editor theme and the terminal theme. It replaces the theme you selected in Orca, and it does not put your theme back. To get your theme back, disable Tint and select your theme again in Settings.
 
-Tint supports a dark base theme only. The terminal colors do not change with the workspace color.
+The terminal colors do not change with the workspace color: Tint uses Orca's default dark or light terminal colors.
 
 ## Install
 
