@@ -38,7 +38,7 @@ test('the library holds at least 50 colors from the 10 palettes, each { palette,
   assert.deepEqual([...new Set(LIBRARY.map((color) => color.palette))], [...PALETTES])
   assert.equal(PALETTES.length, 10)
   for (const color of LIBRARY) {
-    const keys = Object.keys(color).filter((key) => key !== 'frame')
+    const keys = Object.keys(color).filter((key) => key !== 'frame' && key !== 'lightFrame')
     assert.deepEqual(keys.sort(), ['deep', 'light', 'name', 'palette'])
     if (color.frame !== undefined) {
       assert.match(color.frame, /^#[0-9a-f]{6}$/, fullName(color))
@@ -272,7 +272,7 @@ function lightTokensOf(color: string): Record<string, string> {
   return (JSON.parse(appearanceOf(color, 'light').app) as { tokens: Record<string, string> }).tokens
 }
 
-test('light: every preset and library color passes every checked pair, a lighter active tab and a line at 3 (D26)', () => {
+test('light: every preset and library color passes every checked pair, a lighter active tab and a line at 4 (D26)', () => {
   const colors = [
     ...PRESETS.map((preset) => [preset.name, preset.hex]),
     ...windowLibrary().map((color) => [fullName(color), color.applied])
@@ -287,9 +287,13 @@ test('light: every preset and library color passes every checked pair, a lighter
     assert.notEqual(tokens['--tab-active'], tokens['--tab-inactive'], `${name} active tab differs`)
     assert.equal(tokens['--tab-active'], tokens['--worktree-sidebar'], `${name} active tab is the lighter surface`)
     assert.ok(toOklch(tokens['--tab-active'])[0] > toOklch(tokens['--tab-inactive'])[0], `${name} active tab lighter`)
-    assert.ok(contrast(tokens['--tab-active-indicator'], tokens['--tab-active']) >= 3, `${name} line`)
-    // Every preset and library color is deep enough for the line as it is.
-    assert.equal(tokens['--tab-active-indicator'], hex, `${name} line is the color`)
+    assert.ok(contrast(tokens['--tab-active-indicator'], tokens['--tab-active']) >= 4, `${name} line`)
+    // The line is the color, or the color darkened just enough to keep 4 (Rosé Pine Rose, Gold).
+    if (contrast(hex, tokens['--tab-active']) >= 4) {
+      assert.equal(tokens['--tab-active-indicator'], hex, `${name} line is the color`)
+    } else {
+      assert.ok(contrast(tokens['--tab-active-indicator'], tokens['--tab-active']) < 4.3, `${name} line just darker`)
+    }
     assert.ok(contrast(tokens['--foreground'], tokens['--worktree-sidebar']) >= 4.5, `${name} status bar text`)
     assert.ok(contrast(tokens['--muted-foreground'], tokens['--worktree-sidebar']) >= 3, `${name} muted status bar text`)
   }

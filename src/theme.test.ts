@@ -408,7 +408,7 @@ test('a tuned light frame replaces lightFrameColor in light mode only', () => {
   assert.equal(buildAppearance('#44419a', 'dark').app, buildAppearance('#44419a').app)
 })
 
-test('light: every checked pair at 4.5, the active tab lighter than the inactive tabs, its line at 3 (D26)', () => {
+test('light: every checked pair at 4.5, the active tab lighter than the inactive tabs, its line at 4 (D26)', () => {
   const pairs = [
     ['--tab-inactive', '--tab-inactive-foreground'],
     ['--tab-inactive', '--tab-active-foreground'],
@@ -424,7 +424,7 @@ test('light: every checked pair at 4.5, the active tab lighter than the inactive
     }
     assert.notEqual(tokens['--tab-active'], tokens['--tab-inactive'], `${color} active tab differs`)
     assert.ok(toOklch(tokens['--tab-active'])[0] > toOklch(tokens['--tab-inactive'])[0], `${color} active tab lighter`)
-    assert.ok(contrast(tokens['--tab-active-indicator'], tokens['--tab-active']) >= 3, `${color} line`)
+    assert.ok(contrast(tokens['--tab-active-indicator'], tokens['--tab-active']) >= 4, `${color} line`)
     assert.ok(contrast(tokens['--foreground'], tokens['--worktree-sidebar']) >= 4.5, `${color} status bar text`)
     assert.ok(contrast(tokens['--muted-foreground'], tokens['--worktree-sidebar']) >= 3, `${color} muted status bar text`)
     assert.ok(contrast(tokens['--worktree-sidebar-ring'], tokens['--worktree-sidebar']) >= 2, `${color} ring`)

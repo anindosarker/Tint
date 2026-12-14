@@ -287,6 +287,11 @@ const LIGHT_TERMINAL_TEXT = JSON.stringify({ schemaVersion: 1, mode: 'light', te
  * tinted shade than the tab bar.
  */
 export const LIGHT_SURFACE_MIX = 0.55
+/**
+ * The contrast the light active tab line keeps against the active tab: a pale tab needs a
+ * firmer line than the dark one (D26 judge), so a dusty color is darkened until it keeps 4.
+ */
+export const LIGHT_MIN_INDICATOR_CONTRAST = 4
 /** The share of the workspace color in the light active workspace card, over the surface. */
 export const LIGHT_ACTIVE_CARD_MIX = 0.2
 /** The share of the workspace color in the light divider lines, over the pale frame color. */
@@ -303,7 +308,7 @@ export const LIGHT_ACTIVE_BORDER_MIX = 0.6
  * - deep color: the workspace color when it keeps 3 to 1 on that surface (every preset and
  *   library color does), else `frameColor(color)`, the same hue at OKLCH lightness 0.40 to 0.50;
  * - active tab: that lighter surface with the dark foreground, so it stands out from the
- *   deeper inactive tabs; its line is the deep color, darker until 3 to 1;
+ *   deeper inactive tabs; its line is the deep color, darker until 4 to 1;
  * - active card: the deep color mixed 20% over the surface, its border 60%;
  * - lines: the deep color mixed 45% over `frame`; the divider hover line is the deep color.
  */
@@ -321,7 +326,7 @@ function lightColorTokens(color: string, frame: string): Record<string, string> 
     '--tab-inactive-foreground': readableMix(frame, readableOn(frame), 70, 100, [[frame, MIN_CONTRAST]]),
     '--tab-active': surface,
     '--tab-active-foreground': LIGHT_FOREGROUND,
-    '--tab-active-indicator': readableMix(deep, '#000000', 0, 100, [[surface, MIN_INDICATOR_CONTRAST]]),
+    '--tab-active-indicator': readableMix(deep, '#000000', 0, 100, [[surface, LIGHT_MIN_INDICATOR_CONTRAST]]),
     '--worktree-sidebar': surface,
     '--worktree-sidebar-foreground': LIGHT_FOREGROUND,
     '--worktree-sidebar-active': readableMix(surface, deep, Math.round(LIGHT_ACTIVE_CARD_MIX * 100), 0, [text]),
