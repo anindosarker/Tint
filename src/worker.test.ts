@@ -1095,17 +1095,27 @@ test('an Orca that refuses selectMode with invalid_params gets it once, then nev
   }
 })
 
-test('tint.setMode with a new mode stores it, applies both themes again with it last and posts the state', async () => {
+test('tint.setMode with a new mode stores it, applies only its theme (both are published) and posts the state', async () => {
   const { host, mount } = setup({ colors: { 'ws-a': '#44419a' }, initial: workspace('ws-a') })
   const { worker, after } = await mount()
   const before = worker.posts.length
   const state = await worker.request('tint.setMode', { mode: 'light' })
   assert.deepEqual(state, { ...INDIGO_A, mode: 'light' })
   assert.equal(host.data().storage.mode, 'light')
-  assert.deepEqual(basesOf(after()), ['dark', 'light'])
-  const reads = after().filter((call) => call.method === 'appearance.read').length
-  assert.equal(reads, 2, 'a fresh revision for each apply')
+  assert.deepEqual(
+    after()
+      .filter((call) => call.method.startsWith('appearance.'))
+      .map((call) => call.method),
+    ['appearance.read', 'appearance.apply'],
+    'one apply at a fresh revision'
+  )
+  const [light] = only<ApplyParams>(after(), 'appearance.apply')
+  assert.equal(light.app, appearanceOf('#44419a', 'light').app)
+  assert.equal(light.expectedRevision, rev(3))
   assert.deepEqual(changes(worker.posts.slice(before)), [state])
+  // A new color after the mode change applies both themes again, light last.
+  await worker.command('tint.favorite.2')
+  assert.deepEqual(basesOf(after()), ['light', 'dark', 'light'])
   await finish(worker)
 })
 
@@ -1132,16 +1142,78 @@ test('Tint: Toggle light and dark flips the stored mode and applies, also with n
   const { worker, after } = await mount()
   assert.equal(await worker.command('tint.toggleMode'), 'Tint: light mode.')
   assert.equal(host.data().storage.mode, 'light')
-  assert.deepEqual(basesOf(after()), ['dark', 'light'])
+  assert.deepEqual(basesOf(after()), ['light'])
   assert.equal(await worker.command('tint.toggleMode'), 'Tint: dark mode.')
   assert.equal(host.data().storage.mode, 'dark')
-  assert.deepEqual(basesOf(after()), ['dark', 'light', 'light', 'dark'])
+  assert.deepEqual(basesOf(after()), ['light', 'dark'])
   await finish(worker)
 
   const none = setup({ initial: null })
   const other = await none.mount()
   assert.equal(await other.worker.command('tint.toggleMode'), 'Tint: light mode.')
-  assert.deepEqual(basesOf(other.after()), ['dark', 'light'])
-  assert.equal(only<ApplyParams>(other.after(), 'appearance.apply')[1].app, appearanceOf(null, 'light').app)
+  assert.deepEqual(basesOf(other.after()), ['light'])
+  assert.equal(only<ApplyParams>(other.after(), 'appearance.apply')[0].app, appearanceOf(null, 'light').app)
   await finish(other.worker)
+})
+
+test('on an Orca with host API 1.11 the toggle selects the stored mode; paints and tint.setMode never do', async () => {
+  const seen: unknown[] = []
+  const { mount } = setup({
+    module: onOrca({ major: 1, minor: 11 }, seen),
+    colors: { 'ws-a': '#44419a' },
+    initial: workspace('ws-a')
+  })
+  const { worker, after } = await mount()
+  assert.deepEqual(seen, [false, false], 'the mount publishes both modes')
+  await worker.command('tint.toggleMode')
+  assert.deepEqual(basesOf(after()), ['light'])
+  assert.deepEqual(seen.slice(2), [undefined], 'the toggle selects light')
+  await worker.request('tint.setMode', { mode: 'dark' })
+  assert.deepEqual(seen.slice(3), [false], 'tint.setMode publishes dark only')
+  await worker.command('tint.favorite.2')
+  assert.deepEqual(seen.slice(4), [false, false], 'a color change publishes both modes')
+  assert.deepEqual(worker.logs, [])
+  await finish(worker)
+})
+
+test('a toggle on an Orca with no API version sends no selectMode, so nothing is refused', async () => {
+  const { host } = setup({ colors: { 'ws-a': '#44419a' }, keys: { mode: 'light' }, initial: workspace('ws-a') })
+  const worker = await mountWorker(onOrca(undefined), { host })
+  await worker.emit('workspace.changed', { context: workspace('ws-a') })
+  await worker.command('tint.copy')
+  const start = only(host.calls, 'appearance.apply').length
+  await worker.command('tint.toggleMode')
+  const applies = only<ApplyParams & { selectMode?: boolean }>(host.calls, 'appearance.apply').slice(start)
+  assert.deepEqual(applies.map((params) => [baseOf(params), params.selectMode]), [['dark', undefined]])
+  await worker.deactivate()
+})
+
+test('a failed apply of the stored mode is tried once more; two fail with a log line, and the next paint applies both', async () => {
+  const once = setup({
+    colors: { 'ws-a': '#44419a' },
+    failApply: (attempt) => {
+      if (attempt === 2) throw hostError('action_failed', 'renderer gone')
+    }
+  })
+  const a = await once.mount()
+  await a.worker.emit('workspace.changed', { context: workspace('ws-a') })
+  assert.deepEqual(basesOf(a.after()), ['light', 'dark', 'dark'])
+  assert.equal(lastStatus(once.host).text, '● Indigo')
+  await finish(a.worker)
+
+  const twice = setup({
+    colors: { 'ws-a': '#44419a' },
+    failApply: (attempt) => {
+      if (attempt === 2 || attempt === 3) throw hostError('action_failed', 'renderer gone')
+    }
+  })
+  const b = await twice.mount()
+  await b.worker.emit('workspace.changed', { context: workspace('ws-a') })
+  assert.deepEqual(basesOf(b.after()), ['light', 'dark', 'dark'])
+  assert.deepEqual(lastStatus(twice.host), NO_COLOR_STATUS, 'the status bar keeps its old text')
+  assert.equal(b.worker.logs.length, 3, 'two failed applies and the light theme left')
+  await b.worker.emit('workspace.changed', { context: workspace('ws-a') })
+  assert.deepEqual(basesOf(b.after()).slice(3), ['light', 'dark'])
+  assert.equal(lastStatus(twice.host).text, '● Indigo')
+  await finish(b.worker)
 })
