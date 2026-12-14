@@ -1188,6 +1188,24 @@ test('a toggle on an Orca with no API version sends no selectMode, so nothing is
   await worker.deactivate()
 })
 
+test('on host API 1.11 an invalid_params that does not name selectMode keeps selectMode', async () => {
+  const seen: unknown[] = []
+  const { mount } = setup({
+    module: onOrca({ major: 1, minor: 11 }, seen),
+    colors: { 'ws-a': '#44419a', 'ws-b': '#ff6600' },
+    failApply: (attempt) => {
+      if (attempt === 1) throw hostError('invalid_params', 'app: theme text is too long')
+    }
+  })
+  const { worker } = await mount()
+  await worker.emit('workspace.changed', { context: workspace('ws-a') })
+  assert.equal(worker.logs.length, 1)
+  await worker.emit('workspace.changed', { context: workspace('ws-b') })
+  assert.deepEqual(seen.slice(-2), [false, false], 'the next paint still sends selectMode false')
+  assert.equal(worker.logs.length, 1)
+  await finish(worker)
+})
+
 test('a failed apply of the stored mode is tried once more; two fail with a log line, and the next paint applies both', async () => {
   const once = setup({
     colors: { 'ws-a': '#44419a' },

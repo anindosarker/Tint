@@ -181,8 +181,10 @@ class Painter {
   private lastApplied: Record<Mode, string> | null = null
   /** The mode applied last (the stored mode of the last paint that succeeded). */
   private lastMode: Mode | null = null
-  /** True while Tint sends `selectMode: false`; off for the session after `invalid_params`. */
+  /** True while Tint sends `selectMode: false`; off for the session after Orca refuses it. */
   private selectMode: boolean
+  /** True when `orca.api` gave no version, so a refused `selectMode` turns it off. */
+  private readonly apiUnknown: boolean
   /** The status item shown last (JSON of its fields), or undefined before the first update. */
   private lastStatus: string | undefined = undefined
   /** The workspace of the newest `workspace.changed` event, or undefined before the first one. */
@@ -190,6 +192,7 @@ class Painter {
   private queue: Promise<void> = Promise.resolve()
 
   constructor(private readonly orca: OrcaWorkerApi) {
+    this.apiUnknown = apiOf(orca) === null
     this.selectMode = selectModeOf(orca)
   }
 
@@ -262,8 +265,9 @@ class Painter {
   /**
    * One `appearance.read` and one `appearance.apply` at that revision. A `conflict` reads again and
    * applies once more. `select` sends no `selectMode`, so Orca selects the theme's mode. An
-   * `invalid_params` answer to `selectMode` means this Orca does not know it: Tint applies again
-   * without it and does not send it again in this session.
+   * `invalid_params` answer about `selectMode` (its message names it, or the host API version was
+   * unknown) means this Orca does not know it: Tint applies again without it and does not send it
+   * again in this session.
    */
   private async apply(appearance: Appearance, select: boolean): Promise<boolean> {
     for (let conflicts = 0; ; ) {
@@ -280,7 +284,7 @@ class Painter {
         return true
       } catch (error) {
         const code = errorCode(error)
-        if (code === 'invalid_params' && selectMode) {
+        if (code === 'invalid_params' && selectMode && (this.apiUnknown || errorText(error).includes('selectMode'))) {
           this.selectMode = false
           this.orca.log('Tint: this Orca does not take selectMode, so its mode follows the theme Tint applies last.')
           continue
