@@ -1,6 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { PRESETS, contrast, lightFrameColor, mix, toOklch } from './colors'
 import {
+  ACTIVE_TAB_MIN_FILL_CONTRAST,
   LIGHT_ACTIVE_BORDER_MIX,
   LIGHT_ACTIVE_CARD_MIX,
   LIGHT_LINE_MIX,
@@ -113,7 +114,8 @@ test('a color changes exactly the 16 color tokens, with the expected values', ()
     '--tab-bar': '#320d9e',
     '--tab-inactive': '#320d9e',
     '--tab-inactive-foreground': '#c2b6e2',
-    '--tab-active': '#2c214d',
+    // D29: #320d9e is too close to its sidebar shade, so the active tab is a darker shade.
+    '--tab-active': '#171324',
     '--tab-active-foreground': '#ffffff',
     '--tab-active-indicator': '#846ec5',
     '--worktree-sidebar-active': '#402f72',
@@ -193,9 +195,10 @@ test('the active tab is the dark tinted frame surface with white text and a ligh
   }
   // Indigo keeps 3 to 1 on its tinted surface already at 40% toward white.
   assert.equal(tokensOf(buildAppearance('#44419a').app)['--tab-active-indicator'], mix('#44419a', '#ffffff', 0.4))
-  // A very dark custom color still gets the tinted surface, and the line steps up until it shows.
+  // A very dark custom color gets a shade that differs from the inactive tab by the D29 floor,
+  // and the line steps up until it shows.
   const navy = tokensOf(buildAppearance('#000080').app)
-  assert.equal(navy['--tab-active'], navy['--worktree-sidebar'])
+  assert.ok(contrast(navy['--tab-active'], navy['--tab-inactive']) >= ACTIVE_TAB_MIN_FILL_CONTRAST)
   assert.ok(contrast(navy['--tab-active-indicator'], navy['--tab-active']) >= 3)
 })
 
@@ -306,9 +309,9 @@ const DARK_BEFORE: readonly (readonly [string, string])[] = [
   ['#cba6f7', '1f509d27bf264d'], // custom
   ['#ffffff', '0f8e9504aaf2ac'], // custom
   ['#777777', '16b43aa5ab99cf'], // custom
-  ['#000000', '059d96de16bb6e'], // custom
-  ['#000080', '1e95d779dadbea'], // custom
-  ['#123456', '0ac4f98843e59d'], // custom
+  ['#000000', '077725a1a605a2'], // custom, D29 active tab
+  ['#000080', '0ba40b311d6543'], // custom, D29 active tab
+  ['#123456', '05fb0179a3176d'], // custom, D29 active tab
 ]
 
 test('the dark output is byte for byte the output before the light theme (D26)', () => {

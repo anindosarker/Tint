@@ -31,6 +31,12 @@ const MIN_RING_CONTRAST = 2
 const MIN_INDICATOR_CONTRAST = 3
 /** The full-contrast text of the active tab on the tinted frame surface (D24). */
 const ACTIVE_TAB_FOREGROUND = '#ffffff'
+/**
+ * The lowest fill contrast of the dark active tab against the inactive tab (D29): the lowest
+ * value of the 68 preset and library colors (Indigo `#44419a`, 1.47), rounded down so each of
+ * them keeps its active tab.
+ */
+export const ACTIVE_TAB_MIN_FILL_CONTRAST = 1.46
 
 /** A white line at `alpha` (0 to 255) over `surface`, as one fixed color. */
 const whiteOver = (surface: string, alpha: number): string => mix(surface, '#ffffff', alpha / 255)
@@ -151,9 +157,38 @@ function frameTokens(color: string): Record<string, string> {
 }
 
 /**
+ * The dark active tab fill (D29): the frame surface `surface` when its contrast against the
+ * inactive tab `color` is at least `ACTIVE_TAB_MIN_FILL_CONTRAST` (every preset and library
+ * color). Else a darker shade of the same hue, `surface` mixed toward the pane color 1% at a time
+ * until it reaches the floor; when even the pane color does not, a lighter shade, `surface` mixed
+ * toward the color lightened 50%, until it reaches the floor and keeps the white text at 4.5.
+ */
+function distinctActiveTab(color: string, surface: string): string {
+  const distinct = (value: string): boolean => contrast(value, color) >= ACTIVE_TAB_MIN_FILL_CONTRAST
+  if (distinct(surface)) {
+    return surface
+  }
+  for (let p = 1; p <= 100; p += 1) {
+    const darker = mix(surface, BACKGROUND, p / 100)
+    if (distinct(darker)) {
+      return darker
+    }
+  }
+  const light = shade(color, 0.5)
+  for (let p = 1; p <= 100; p += 1) {
+    const lighter = mix(surface, light, p / 100)
+    if (distinct(lighter) && contrast(lighter, ACTIVE_TAB_FOREGROUND) >= MIN_CONTRAST) {
+      return lighter
+    }
+  }
+  return surface
+}
+
+/**
  * The active tab (D24): the dark tinted frame surface of the left sidebar (`--worktree-sidebar`)
  * with white text, so it stands out from the brighter inactive tabs by its much lower lightness
- * and stays in the color family, and a line in a light shade of the color (40% toward white,
+ * and stays in the color family (a darker or lighter shade when a dark color leaves it too close
+ * to the inactive tab, D29), and a line in a light shade of the color (40% toward white,
  * more until it keeps 3 to 1 against the tab). Orca also checks the active tab text on the
  * inactive tab, so a pale color that cannot keep white text at 4.5 keeps the old active tab
  * (D22): the color mixed 15% toward its text (moved back until the text is readable), with that
@@ -161,10 +196,11 @@ function frameTokens(color: string): Record<string, string> {
  */
 function activeTabTokens(color: string, ink: string, surface: string): Record<string, string> {
   if (contrast(color, ACTIVE_TAB_FOREGROUND) >= MIN_CONTRAST) {
+    const tab = distinctActiveTab(color, surface)
     return {
-      '--tab-active': surface,
+      '--tab-active': tab,
       '--tab-active-foreground': ACTIVE_TAB_FOREGROUND,
-      '--tab-active-indicator': readableMix(color, '#ffffff', 40, 100, [[surface, MIN_INDICATOR_CONTRAST]])
+      '--tab-active-indicator': readableMix(color, '#ffffff', 40, 100, [[tab, MIN_INDICATOR_CONTRAST]])
     }
   }
   return {
