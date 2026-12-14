@@ -19,6 +19,12 @@
       "theme": "dark"
     },
     {
+      "path": "assets/screenshots/windows-light.png",
+      "alt": "An Orca window in light mode tinted Catppuccin Mauve: a pale lilac tab bar, sidebar and status bar, with the Tint panel open in the right sidebar.",
+      "caption": "In Orca's light mode Tint uses a pale shade of the same color.",
+      "theme": "light"
+    },
+    {
       "path": "assets/screenshots/panel-store.png",
       "alt": "The Tint panel beside an Orca window in the color it applies.",
       "caption": "Favorites, a custom hex color and 60 library colors.",
@@ -26,7 +32,7 @@
     }
   ],
   "engines": {
-    "orca": ">=1.4.274"
+    "orca": ">=1.4.291"
   },
   "execution": "trusted-worker",
   "pluginApi": 1,
@@ -128,6 +134,10 @@
         "when": "workspace"
       },
       {
+        "id": "tint.toggleMode",
+        "title": "Tint: Toggle light and dark"
+      },
+      {
         "id": "tint.showPanel",
         "title": "Tint: Show color panel",
         "when": "workspace"
@@ -183,6 +193,10 @@
         "command": "tint.clear",
         "key": "Mod+Alt+0",
         "when": "workspace"
+      },
+      {
+        "command": "tint.toggleMode",
+        "key": "Mod+Alt+L"
       }
     ],
     "events": [
@@ -207,7 +221,8 @@
           "mode": "stroke"
         },
         "entry": "src/panel.ts",
-        "ui": "html"
+        "ui": "html",
+        "whenHidden": "keep"
       }
     ]
   }

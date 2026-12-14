@@ -6,13 +6,20 @@ import {
   CSS,
   INITIAL,
   INVALID_HEX,
+  MODE_WATCH,
+  THEME_SETTLE_MS,
   answered,
   customPickerValue,
   escapeHtml,
   failed,
   markup,
+  modeAnswered,
+  modeSent,
+  modeToSend,
   navTarget,
   press,
+  schemeOf,
+  themeSeen,
   withTint,
   type Action,
   type ViewState
@@ -24,10 +31,18 @@ const OCEAN: TintState = {
   workspaceName: 'orca-plugin-root',
   color: '#1a6e9c',
   colorName: 'Ocean',
-  favorites: DEFAULT_FAVORITES
+  favorites: DEFAULT_FAVORITES,
+  mode: 'dark'
 }
 const NO_COLOR: TintState = { ...OCEAN, color: null, colorName: null }
-const NO_WORKSPACE: TintState = { workspaceId: null, workspaceName: null, color: null, colorName: null, favorites: DEFAULT_FAVORITES }
+const NO_WORKSPACE: TintState = {
+  workspaceId: null,
+  workspaceName: null,
+  color: null,
+  colorName: null,
+  favorites: DEFAULT_FAVORITES,
+  mode: 'dark'
+}
 
 const view = (tint: TintState | null, more: Partial<ViewState> = {}): ViewState => ({ ...INITIAL, tint, ...more })
 
@@ -512,4 +527,51 @@ test('the page root has only the class tint', () => {
   for (const state of [INITIAL, view(NO_WORKSPACE), view(OCEAN)]) {
     assert.match(markup(state), /^<main class="tint">/)
   }
+})
+
+// Mode (D27): the panel reports Orca's light or dark mode to the worker.
+
+/** The watch after the theme events `schemes`, from the page class `start`. */
+const seen = (start: 'light' | 'dark', ...schemes: ('light' | 'dark')[]) =>
+  schemes.reduce(themeSeen, themeSeen(MODE_WATCH, start))
+
+test('the page class gives the first mode', () => {
+  const classes = (...names: string[]) => ({ contains: (name: string) => names.includes(name) })
+  assert.equal(schemeOf(classes('light')), 'light')
+  assert.equal(schemeOf(classes('dark')), 'dark')
+  assert.equal(schemeOf(classes()), 'dark')
+  assert.ok(THEME_SETTLE_MS > 0)
+})
+
+test('a theme event with a mode that differs from the stored mode sends tint.setMode', () => {
+  assert.equal(modeToSend(seen('dark', 'light'), OCEAN), 'light')
+  assert.equal(modeToSend(seen('light', 'dark'), { ...OCEAN, mode: 'light' }), 'dark')
+  // The page opens in a mode Tint does not store.
+  assert.equal(modeToSend(seen('light'), NO_WORKSPACE), 'light')
+})
+
+test('the same mode as the stored one, or no worker state yet, sends nothing', () => {
+  assert.equal(modeToSend(seen('dark'), OCEAN), null)
+  assert.equal(modeToSend(seen('light', 'light'), { ...OCEAN, mode: 'light' }), null)
+  assert.equal(modeToSend(seen('dark', 'light'), null), null)
+  assert.equal(modeToSend(MODE_WATCH, OCEAN), null)
+})
+
+test("the theme events of Tint's own apply settle on the stored mode and send nothing", () => {
+  // Tint applies the other mode first and the stored mode (dark) last: light, then dark.
+  assert.equal(modeToSend(seen('dark', 'light', 'dark'), OCEAN), null)
+  assert.equal(modeToSend(seen('light', 'dark', 'light'), { ...OCEAN, mode: 'light' }), null)
+})
+
+test('while tint.setMode is not answered, its mode counts as the stored mode', () => {
+  let watch = seen('dark', 'light')
+  const mode = modeToSend(watch, OCEAN)
+  assert.equal(mode, 'light')
+  watch = modeSent(watch, 'light')
+  // The worker applies dark, then light, before its answer arrives: nothing is sent again.
+  watch = themeSeen(themeSeen(watch, 'dark'), 'light')
+  assert.equal(modeToSend(watch, OCEAN), null)
+  watch = modeAnswered(watch)
+  assert.equal(watch.sent, null)
+  assert.equal(modeToSend(watch, { ...OCEAN, mode: 'light' }), null)
 })

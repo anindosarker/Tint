@@ -1,6 +1,7 @@
 // The contract between the Tint panel (src/panel.ts) and the worker (src/worker.ts),
 // declared once: both files read it.
 import type { FavoriteSlot } from './colors'
+import type { Mode } from './theme'
 
 /** The color of the active workspace and the favorites, as the panel shows them. */
 export interface TintState {
@@ -12,6 +13,8 @@ export interface TintState {
   readonly colorName: string | null
   /** The 8 favorite slots, in order; null is an empty slot. Present also with no active workspace. */
   readonly favorites: readonly FavoriteSlot[]
+  /** The light or dark mode Tint applies last (storage key `mode`, D27). */
+  readonly mode: Mode
 }
 
 declare module 'orca' {
@@ -26,6 +29,11 @@ declare module 'orca' {
     'tint.darken': { output: TintState }
     /** Makes the color of the active workspace 10 points lighter; with no color it changes nothing. */
     'tint.lighten': { output: TintState }
+    /**
+     * Stores the light or dark mode of Orca's theme, as the panel sees it, and applies both themes
+     * again with that mode last (D27); fails with `invalid_params` for another value.
+     */
+    'tint.setMode': { input: { mode: Mode }; output: TintState }
     /** Saves a random color that differs from the present color. */
     'tint.random': { output: TintState }
     /**
