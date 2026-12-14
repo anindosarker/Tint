@@ -4,11 +4,16 @@ import {
   FRAME_MAX_CHROMA,
   FRAME_MAX_LIGHTNESS,
   FRAME_MIN_LIGHTNESS,
+  LIGHT_FRAME_CHROMA_SCALE,
+  LIGHT_FRAME_MAX_CHROMA,
+  LIGHT_FRAME_MAX_LIGHTNESS,
+  LIGHT_FRAME_MIN_LIGHTNESS,
   PRESETS,
   adjustLightness,
   contrast,
   favoriteOf,
   frameColor,
+  lightFrameColor,
   mix,
   nameOf,
   parseFavorites,
@@ -19,7 +24,7 @@ import {
   shade,
   toOklch
 } from './colors'
-import { LIBRARY } from './palettes'
+import { LIBRARY, windowLibrary } from './palettes'
 
 test('PRESETS has the 8 presets in order', () => {
   assert.deepEqual(
@@ -171,4 +176,49 @@ test('toOklch gives the reference values of Oklab', () => {
   // sRGB red is about oklch(0.628 0.258 29.2).
   const [l, c, h] = toOklch('#ff0000')
   assert.ok(Math.abs(l - 0.628) < 0.001 && Math.abs(c - 0.258) < 0.001 && Math.abs(h - 29.23) < 0.05)
+})
+
+test('lightFrameColor puts every color in the pale band: OKLCH L 0.86 to 0.92, chroma at most 0.06, hue kept (D26)', () => {
+  assert.equal(LIGHT_FRAME_MIN_LIGHTNESS, 0.86)
+  assert.equal(LIGHT_FRAME_MAX_LIGHTNESS, 0.92)
+  assert.equal(LIGHT_FRAME_MAX_CHROMA, 0.06)
+  assert.equal(LIGHT_FRAME_CHROMA_SCALE, 0.5)
+  const inputs = [
+    ...windowLibrary().map((color) => color.applied),
+    ...LIBRARY.flatMap((color) => [color.light, color.deep]),
+    ...PRESETS.map((preset) => preset.hex),
+    '#ffffff',
+    '#000000',
+    '#ff0000',
+    '#00ff00',
+    '#0000ff',
+    '#ffff00'
+  ]
+  for (const hex of inputs) {
+    const pale = lightFrameColor(hex)
+    assert.match(pale, /^#[0-9a-f]{6}$/)
+    const [lightness, chroma, hue] = toOklch(pale)
+    assert.ok(lightness >= 0.86 && lightness <= 0.92, `${hex} gives ${pale}, L ${lightness}`)
+    assert.ok(chroma <= 0.06, `${hex} gives ${pale}, C ${chroma}`)
+    const [, sourceChroma, sourceHue] = toOklch(hex)
+    if (sourceChroma > 0.02 && chroma > 0.015) {
+      assert.ok(hueGap(hue, sourceHue) <= 3, `${hex} gives ${pale}, hue ${sourceHue} to ${hue}`)
+    }
+    // A pale color is in the band, so a second pass keeps it.
+    assert.equal(lightFrameColor(pale), pale, hex)
+  }
+})
+
+test('lightFrameColor halves the chroma of a color it moves, keeps a pale one and parses the input', () => {
+  // Rosé Pine Rose (dusty, C 0.070) stays less vivid than Rosé Pine Love (C 0.10) of a near hue.
+  const rose = toOklch(lightFrameColor('#9c666b'))[1]
+  const love = toOklch(lightFrameColor('#93465d'))[1]
+  assert.ok(rose < love - 0.01, `rose ${rose} love ${love}`)
+  assert.ok(Math.abs(rose - toOklch('#9c666b')[1] * 0.5) < 0.004)
+  const pale = '#dde4f0'
+  const [lightness, chroma] = toOklch(pale)
+  assert.ok(lightness >= 0.86 && lightness <= 0.92 && chroma <= 0.06)
+  assert.equal(lightFrameColor(pale), pale)
+  assert.equal(lightFrameColor('44419A'), lightFrameColor('#44419a'))
+  assert.throws(() => lightFrameColor('blue'))
 })

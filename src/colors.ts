@@ -307,3 +307,47 @@ export function frameColor(hex: string): string {
   }
   return result
 }
+
+// ---------------------------------------------------------------------------------------------
+// The pale frame of the light theme (D26).
+
+/**
+ * The pale frame band of the light theme (D26): OKLCH lightness 0.86 to 0.92 and chroma at most
+ * 0.06, softer than the dark band. A color moved into the band keeps half its chroma
+ * (`LIGHT_FRAME_CHROMA_SCALE`), so a dusty color stays dusty next to a vivid one of the same hue.
+ * Named so the judge loop of D26 can tune them.
+ */
+export const LIGHT_FRAME_MIN_LIGHTNESS = 0.86
+export const LIGHT_FRAME_MAX_LIGHTNESS = 0.92
+export const LIGHT_FRAME_MAX_CHROMA = 0.06
+export const LIGHT_FRAME_CHROMA_SCALE = 0.5
+
+/** True when the OKLCH color is in the pale frame band. */
+const inLightBand = ([lightness, chroma]: Oklch): boolean =>
+  lightness >= LIGHT_FRAME_MIN_LIGHTNESS && lightness <= LIGHT_FRAME_MAX_LIGHTNESS && chroma <= LIGHT_FRAME_MAX_CHROMA
+
+/**
+ * `hex` as the pale frame color of the light theme (D26): the OKLCH lightness is set into the
+ * band 0.86 to 0.92, the chroma is halved and capped at 0.06; the hue stays, and the chroma is
+ * lowered more only where sRGB needs it. A color already in the band comes back unchanged.
+ */
+export function lightFrameColor(hex: string): string {
+  const parsed = parseHex(hex)
+  if (!parsed) {
+    throw new Error(`Not a hex color: ${hex}`)
+  }
+  const [lightness, chroma, hue] = toOklch(parsed)
+  if (inLightBand([lightness, chroma, hue])) {
+    return parsed
+  }
+  // Rounding to 8 bits can move the color a little past an edge: step inside until it fits.
+  let result = parsed
+  for (let nudge = 0; nudge <= 0.02; nudge += 0.001) {
+    const target = Math.min(LIGHT_FRAME_MAX_LIGHTNESS - nudge, Math.max(LIGHT_FRAME_MIN_LIGHTNESS + nudge, lightness))
+    result = fromOklch([target, Math.min(chroma * LIGHT_FRAME_CHROMA_SCALE, LIGHT_FRAME_MAX_CHROMA - nudge), hue])
+    if (inLightBand(toOklch(result))) {
+      break
+    }
+  }
+  return result
+}
