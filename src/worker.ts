@@ -50,6 +50,13 @@ const MODE_KEY = 'mode'
  * `selectMode: false` publishes a theme without changing Orca's light or dark setting.
  */
 const SELECT_MODE_MINOR = 11
+/**
+ * How long after its own apply Tint waits before it keeps Orca's appearance revision (D33). Orca's
+ * renderer writes the terminal palette setting again after an apply (`usePluginTerminalPaletteRefresh`
+ * in Orca's plugin-themes.ts), which changes the revision a moment later; the kept revision must
+ * include that write, or the next paint would take it for a mode change made in Orca.
+ */
+const REVISION_SETTLE_MS = 1500
 const STATUS_ITEM = 'color'
 const SHOW_PANEL = 'tint.showPanel'
 const NO_WORKSPACE = 'Tint: no workspace is active.'
@@ -229,6 +236,13 @@ class Painter {
   /** The workspace of the newest `workspace.changed` event, or undefined before the first one. */
   private current: string | null | undefined = undefined
   private queue: Promise<void> = Promise.resolve()
+  /**
+   * Orca's appearance revision kept after Tint's own apply has settled (D33), or null while
+   * unknown (before the first settle, during a settle, after a failed apply or an exact mode).
+   * Only on an Orca without `selectMode`.
+   */
+  private kept: string | null = null
+  private settleTimer: ReturnType<typeof setTimeout> | undefined = undefined
 
   constructor(private readonly orca: OrcaWorkerApi) {
     this.apiUnknown = apiOf(orca) === null
@@ -256,6 +270,14 @@ class Painter {
     return run
   }
 
+  /**
+   * The stored mode was set exactly (the panel's `theme` event or the toggle): the next paint
+   * does not guess the mode from the revision (D33).
+   */
+  exactMode(): void {
+    this.kept = null
+  }
+
   private async paintNow(workspaceId: string | null, select: boolean): Promise<void> {
     let color: string | null = null
     let origin: string | null = null
@@ -265,6 +287,25 @@ class Painter {
       mode = await readMode(this.orca)
     } catch (error) {
       this.orca.log(`Tint: could not read the mode: ${errorText(error)}`)
+    }
+    // D33: on an Orca without selectMode, a revision that differs from the one kept after Tint's
+    // own apply means the user changed Orca's light or dark setting, so Tint follows it.
+    let revision: string | undefined
+    if (!this.selectMode && this.kept !== null) {
+      try {
+        revision = (await this.orca.host.call('appearance.read')).revision
+      } catch (error) {
+        this.orca.log(`Tint: could not read the appearance revision: ${errorText(error)}`)
+      }
+      if (revision !== undefined && revision !== this.kept) {
+        mode = otherMode(mode)
+        this.kept = null
+        try {
+          await this.orca.storage.set(MODE_KEY, mode)
+        } catch (error) {
+          this.orca.log(`Tint: could not save the mode: ${errorText(error)}`)
+        }
+      }
     }
     if (workspaceId) {
       try {
@@ -288,12 +329,15 @@ class Painter {
     const published = last !== null && last.light === texts.light && last.dark === texts.dark
     if (!published || this.lastMode !== mode || select) {
       // The other mode first, the stored mode last; with both already published, the stored one only.
-      if (!published && !(await this.apply(appearanceOf(color, other, origin), false))) {
+      // Tint's own apply changes the revision; it is kept again once it settles.
+      this.kept = null
+      if (!published && !(await this.apply(appearanceOf(color, other, origin), false, revision))) {
         // The window keeps its old colors, so the status bar keeps its old text.
         return
       }
       const stored = appearanceOf(color, mode, origin)
-      if (!(await this.apply(stored, select)) && !(await this.apply(stored, select))) {
+      const first = published ? revision : undefined
+      if (!(await this.apply(stored, select, first)) && !(await this.apply(stored, select))) {
         if (!published) {
           this.orca.log(`Tint: the window may be left in the ${other} theme.`)
         }
@@ -303,24 +347,46 @@ class Painter {
       }
       this.lastApplied = texts
       this.lastMode = mode
+      this.settle()
     }
     await this.showStatus(color ? (colorNameOf(color, favorites) ?? color) : null)
   }
 
   /**
-   * One `appearance.read` and one `appearance.apply` at that revision. A `conflict` reads again and
+   * After `REVISION_SETTLE_MS` with no other apply, keeps Orca's revision (D33). Runs in the paint
+   * queue, so it never reads in the middle of a paint.
+   */
+  private settle(): void {
+    clearTimeout(this.settleTimer)
+    if (this.selectMode) {
+      return
+    }
+    this.settleTimer = setTimeout(() => {
+      this.queue = this.queue.then(async () => {
+        try {
+          this.kept = (await this.orca.host.call('appearance.read')).revision
+        } catch {
+          this.kept = null
+        }
+      })
+    }, REVISION_SETTLE_MS)
+  }
+
+  /**
+   * One `appearance.read` and one `appearance.apply` at that revision (`revision`: one read at the
+   * start of the paint, used by the first try only). A `conflict` reads again and
    * applies once more. `select` sends no `selectMode`, so Orca selects the theme's mode. An
    * `invalid_params` answer about `selectMode` (its message names it, or the host API version was
    * unknown) means this Orca does not know it: Tint applies again without it and does not send it
    * again in this session.
    */
-  private async apply(appearance: Appearance, select: boolean): Promise<boolean> {
-    for (let conflicts = 0; ; ) {
+  private async apply(appearance: Appearance, select: boolean, revision?: string): Promise<boolean> {
+    for (let conflicts = 0, read = revision; ; read = undefined) {
       const selectMode = this.selectMode && !select
       try {
-        const { revision } = await this.orca.host.call('appearance.read')
+        const expectedRevision = read ?? (await this.orca.host.call('appearance.read')).revision
         const params: ApplyParams = {
-          expectedRevision: revision,
+          expectedRevision,
           app: appearance.app,
           terminal: appearance.terminal,
           ...(selectMode ? { selectMode: false } : {})
@@ -637,6 +703,8 @@ export default function activate(orca: OrcaWorkerApi): void {
         return same(`Tint: ${mode} mode.`)
       }
       await orca.storage.set(MODE_KEY, mode)
+      // The exact mode wins over the revision guess of D33.
+      painter.exactMode()
       return done(`Tint: ${mode} mode.`)
     }
 
