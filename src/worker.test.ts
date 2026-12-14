@@ -59,6 +59,10 @@ function setup(options: {
   })
   return {
     host,
+    /** A change of Orca's appearance settings outside Tint, as the user's light or dark pick. */
+    outside() {
+      revision += 1
+    },
     async mount() {
       const worker = await mountWorker(options.module ?? main, { host })
       // Settles the first delivery of the current context; the same context again applies nothing.
@@ -1328,4 +1332,75 @@ test('a new hex, a preset, a random color or Clear after a stepped library color
     }
     await finish(worker)
   }
+})
+
+/** Waits past the worker's REVISION_SETTLE_MS (1500), so it keeps the revision of its last apply. */
+const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 1700))
+
+test('D33: with host API 1.10 a revision changed outside Tint flips the stored dark mode to light before the next apply', async () => {
+  const { host, mount, outside } = setup({ colors: { 'ws-a': '#44419a', 'ws-b': '#2e7d32' }, initial: workspace('ws-a') })
+  const { worker, after } = await mount()
+  await settled()
+  outside()
+  await worker.emit('workspace.changed', { context: workspace('ws-b') })
+  assert.equal(host.data().storage.mode, 'light')
+  assert.deepEqual(basesOf(after()), ['dark', 'light'], 'light applied last')
+  assert.equal((await worker.request('tint.state')).mode, 'light')
+  await finish(worker)
+})
+
+test("D33: an unchanged revision or Tint's own apply never flips the mode; two switches after one outside change flip once", async () => {
+  const { host, mount, outside } = setup({ colors: { 'ws-a': '#44419a', 'ws-b': '#2e7d32' }, initial: workspace('ws-a') })
+  const { worker, after } = await mount()
+  await settled()
+  await worker.emit('workspace.changed', { context: workspace('ws-b') })
+  await settled()
+  await worker.emit('workspace.changed', { context: workspace('ws-a') })
+  assert.equal(host.data().storage.mode, undefined, 'no outside change, no flip after own applies')
+  assert.deepEqual(basesOf(after()), ['light', 'dark', 'light', 'dark'])
+  await settled()
+  outside()
+  const start = after().length
+  await worker.emit('workspace.changed', { context: workspace('ws-b') })
+  await worker.emit('workspace.changed', { context: workspace('ws-a') })
+  await settled()
+  await worker.emit('workspace.changed', { context: workspace('ws-b') })
+  assert.equal(host.data().storage.mode, 'light', 'flipped once, to light')
+  assert.deepEqual(basesOf(after().slice(start)), ['dark', 'light', 'dark', 'light', 'dark', 'light'])
+  await finish(worker)
+})
+
+test("D33: the panel's exact mode wins over the revision guess", async () => {
+  const { host, mount, outside } = setup({ colors: { 'ws-a': '#44419a' }, initial: workspace('ws-a') })
+  const { worker, after } = await mount()
+  await settled()
+  outside()
+  await worker.request('tint.setMode', { mode: 'light' })
+  await worker.emit('workspace.changed', { context: workspace('ws-a') })
+  assert.equal(host.data().storage.mode, 'light')
+  assert.deepEqual(basesOf(after()), ['light'])
+  await finish(worker)
+})
+
+test('D33: with host API 1.11 the revision is never used for the mode', async () => {
+  const seen: unknown[] = []
+  const { host, mount, outside } = setup({
+    module: onOrca({ major: 1, minor: 11 }, seen),
+    colors: { 'ws-a': '#44419a', 'ws-b': '#2e7d32' },
+    initial: workspace('ws-a')
+  })
+  const { worker, after } = await mount()
+  await settled()
+  outside()
+  await worker.emit('workspace.changed', { context: workspace('ws-b') })
+  assert.equal(host.data().storage.mode, undefined)
+  assert.deepEqual(
+    after()
+      .filter((call) => call.method.startsWith('appearance.'))
+      .map((call) => call.method),
+    ['appearance.read', 'appearance.apply', 'appearance.read', 'appearance.apply'],
+    'no extra revision read'
+  )
+  assert.deepEqual(basesOf(after()), ['light', 'dark'])
+  await finish(worker)
 })
