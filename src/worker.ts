@@ -14,11 +14,26 @@ import {
   parseHex,
   type FavoriteSlot
 } from './colors'
-import { appearanceOf, appliedOfLight, calmOf, colorNameOf, favoriteNameOf, fullName, randomLibraryColor } from './palettes'
+import {
+  appearanceOf,
+  appliedOfLight,
+  calmOf,
+  colorNameOf,
+  favoriteNameOf,
+  fullName,
+  originOf,
+  randomLibraryColor
+} from './palettes'
 import type { TintState } from './protocol'
 import type { Appearance, Mode } from './theme'
 
 const COLORS_KEY = 'colors'
+/**
+ * The library color each workspace color was lightened or darkened from (D31):
+ * `{ [workspaceId]: { hex, origin } }`, `origin` the applied color of that library color. An entry
+ * counts only while `hex` is the saved color of the workspace; colors saved before D31 have none.
+ */
+const ORIGINS_KEY = 'origins'
 const FAVORITES_KEY = 'favorites'
 /** True once the saved library `light` colors moved to their deep frame color (D16). */
 const MOVED_KEY = 'deepColors'
@@ -44,6 +59,30 @@ const CHANGED = 'tint.changed'
 
 
 type Colors = Record<string, string>
+type Origins = Record<string, { hex: string; origin: string }>
+
+/** The saved origins; an entry that is not two hex colors is left out. */
+async function readOrigins(orca: OrcaWorkerApi): Promise<Origins> {
+  const value = await orca.storage.get(ORIGINS_KEY)
+  const origins: Origins = {}
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    for (const [id, entry] of Object.entries(value as Record<string, unknown>)) {
+      const { hex, origin } = (entry ?? {}) as { hex?: unknown; origin?: unknown }
+      const parsedHex = typeof hex === 'string' ? parseHex(hex) : null
+      const parsedOrigin = typeof origin === 'string' ? parseHex(origin) : null
+      if (parsedHex && parsedOrigin) {
+        origins[id] = { hex: parsedHex, origin: parsedOrigin }
+      }
+    }
+  }
+  return origins
+}
+
+/** The origin of the saved color `color` of `workspaceId` (D31), or null. */
+async function readOrigin(orca: OrcaWorkerApi, workspaceId: string, color: string): Promise<string | null> {
+  const entry = (await readOrigins(orca))[workspaceId]
+  return entry && entry.hex === color ? entry.origin : null
+}
 
 /** `appearance.apply` params with the optional `selectMode` of host API 1.11. */
 type ApplyParams = { expectedRevision: string; app: string; terminal: string; selectMode?: boolean }
@@ -219,6 +258,7 @@ class Painter {
 
   private async paintNow(workspaceId: string | null, select: boolean): Promise<void> {
     let color: string | null = null
+    let origin: string | null = null
     let favorites: readonly FavoriteSlot[] = DEFAULT_FAVORITES
     let mode: Mode = 'dark'
     try {
@@ -233,9 +273,14 @@ class Painter {
       } catch (error) {
         this.orca.log(`Tint: could not read the saved colors: ${errorText(error)}`)
       }
+      try {
+        origin = color && workspaceId ? await readOrigin(this.orca, workspaceId, color) : null
+      } catch (error) {
+        this.orca.log(`Tint: could not read the saved origins: ${errorText(error)}`)
+      }
     }
     const other = otherMode(mode)
-    const texts = { [mode]: textOf(appearanceOf(color, mode)), [other]: textOf(appearanceOf(color, other)) } as Record<
+    const texts = { [mode]: textOf(appearanceOf(color, mode, origin)), [other]: textOf(appearanceOf(color, other, origin)) } as Record<
       Mode,
       string
     >
@@ -243,11 +288,11 @@ class Painter {
     const published = last !== null && last.light === texts.light && last.dark === texts.dark
     if (!published || this.lastMode !== mode || select) {
       // The other mode first, the stored mode last; with both already published, the stored one only.
-      if (!published && !(await this.apply(appearanceOf(color, other), false))) {
+      if (!published && !(await this.apply(appearanceOf(color, other, origin), false))) {
         // The window keeps its old colors, so the status bar keeps its old text.
         return
       }
-      const stored = appearanceOf(color, mode)
+      const stored = appearanceOf(color, mode, origin)
       if (!(await this.apply(stored, select)) && !(await this.apply(stored, select))) {
         if (!published) {
           this.orca.log(`Tint: the window may be left in the ${other} theme.`)
@@ -369,12 +414,16 @@ function slotOf(input: unknown): number {
   return slot
 }
 
-/** Saves `hex` for `workspaceId` (null removes it) into `colors`, read now when not given. */
+/**
+ * Saves `hex` for `workspaceId` (null removes it) into `colors`, read now when not given, with
+ * `origin` (D31): the library color a Lighten or Darken came from; any other change has none.
+ */
 async function writeColor(
   orca: OrcaWorkerApi,
   workspaceId: string,
   hex: string | null,
-  read?: Colors
+  read?: Colors,
+  origin?: string
 ): Promise<void> {
   const colors = read ?? (await readColors(orca))
   if (hex) {
@@ -383,6 +432,15 @@ async function writeColor(
     delete colors[workspaceId]
   }
   await orca.storage.set(COLORS_KEY, colors)
+  const origins = await readOrigins(orca)
+  if (hex && origin) {
+    origins[workspaceId] = { hex, origin }
+  } else if (workspaceId in origins) {
+    delete origins[workspaceId]
+  } else {
+    return
+  }
+  await orca.storage.set(ORIGINS_KEY, origins)
 }
 
 /**
@@ -546,7 +604,8 @@ export default function activate(orca: OrcaWorkerApi): void {
         return same(`Tint: ${active.name} has no color to ${verb}.`)
       }
       const hex = adjustLightness(color, amount)
-      await writeColor(orca, active.id, hex, colors)
+      const origin = originOf(color, await readOrigin(orca, active.id, color))
+      await writeColor(orca, active.id, hex, colors, origin)
       return done(`Tint: ${active.name} is now ${hex}.`)
     }
 
@@ -563,6 +622,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   const clearAll = async (): Promise<Result> => {
     await orca.storage.set(COLORS_KEY, {})
+    await orca.storage.set(ORIGINS_KEY, {})
     return done('Tint: every workspace has no color now.')
   }
 

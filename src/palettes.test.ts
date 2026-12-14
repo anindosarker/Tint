@@ -1,9 +1,12 @@
 import { assert, test } from 'orca/testing'
 import {
   DEFAULT_FAVORITES,
+  LIGHTNESS_STEP,
   LIGHT_FRAME_MAX_CHROMA,
   LIGHT_FRAME_MAX_LIGHTNESS,
+  LIGHT_FRAME_MIN_LIGHTNESS,
   PRESETS,
+  adjustLightness,
   contrast,
   frameColor,
   lightFrameColor,
@@ -25,6 +28,7 @@ import {
   fullName,
   libraryColorOf,
   lightFrameOf,
+  originOf,
   randomLibraryColor,
   windowColor,
   windowLibrary
@@ -402,4 +406,49 @@ test('light: the frame is lightFrameColor of the applied color, or a tuned light
   // appearanceOf is buildAppearance in dark mode and with no color.
   assert.equal(appearanceOf('#44419a').app, buildAppearance('#44419a').app)
   assert.equal(appearanceOf(null, 'light').app, buildAppearance(null, 'light').app)
+})
+
+test('light: a tuned library color after one Lighten or Darken keeps the hue and chroma of its tuned frame (D31)', () => {
+  for (const name of ['Tokyo Night Cyan', 'Nord Frost', 'Rosé Pine Rose']) {
+    const color = windowLibrary().find((entry) => fullName(entry) === name)
+    assert.ok(color?.lightFrame, `${name} has a tuned light frame`)
+    const [, tunedChroma, tunedHue] = toOklch(color.lightFrame)
+    for (const amount of [LIGHTNESS_STEP, -LIGHTNESS_STEP]) {
+      const stepped = adjustLightness(color.applied, amount)
+      const origin = originOf(color.applied)
+      assert.equal(origin, color.applied, `${name} keeps its origin`)
+      const frame = lightFrameOf(stepped, origin)
+      const [lightness, chroma, hue] = toOklch(frame)
+      const label = `${name} ${amount > 0 ? 'Lighten' : 'Darken'} ${stepped} ${frame}`
+      assert.ok(hueGap(hue, tunedHue) <= 2, `${label} hue gap ${hueGap(hue, tunedHue)}`)
+      assert.ok(chroma >= 0.8 * tunedChroma, `${label} chroma ${chroma} of ${tunedChroma}`)
+      assert.ok(lightness >= LIGHT_FRAME_MIN_LIGHTNESS && lightness <= LIGHT_FRAME_MAX_LIGHTNESS, `${label} lightness ${lightness}`)
+      // A second step keeps the first origin.
+      assert.equal(originOf(stepped, origin), color.applied, `${label} second step keeps the origin`)
+      const tokens = (JSON.parse(appearanceOf(stepped, 'light', origin).app) as { tokens: Record<string, string> }).tokens
+      assert.equal(tokens['--tab-bar'], frame, `${label} reaches the light theme`)
+      for (const [surface, text] of CHECKED_PAIRS) {
+        assert.ok(contrast(tokens[surface], tokens[text]) >= 4.5, `${label} ${surface} ${text}`)
+      }
+      // The dark output does not change with an origin.
+      assert.equal(appearanceOf(stepped, 'dark', origin).app, buildAppearance(stepped).app, `${label} dark`)
+      assert.equal(appearanceOf(stepped, 'dark', origin).terminal, buildAppearance(stepped).terminal, `${label} dark terminal`)
+    }
+  }
+})
+
+test('light: a color with no origin, or an untuned origin, gets the computed light frame (D26, D31)', () => {
+  const cyan = windowLibrary().find((entry) => fullName(entry) === 'Tokyo Night Cyan')
+  assert.ok(cyan)
+  const stepped = adjustLightness(cyan.applied, LIGHTNESS_STEP)
+  assert.equal(lightFrameOf(stepped), lightFrameColor(stepped))
+  assert.equal(lightFrameOf(stepped, null), lightFrameColor(stepped))
+  assert.equal(appearanceOf(stepped, 'light').app, buildAppearance(stepped, 'light').app)
+  const untuned = windowLibrary().find((entry) => !entry.lightFrame)
+  assert.ok(untuned)
+  const plain = adjustLightness(untuned.applied, -LIGHTNESS_STEP)
+  assert.equal(lightFrameOf(plain, untuned.applied), lightFrameColor(plain))
+  // A custom hex has no origin to keep; an origin that is no library color is ignored.
+  assert.equal(originOf('#ff6600'), undefined)
+  assert.equal(lightFrameOf('#ff6600', '#123456'), lightFrameColor('#ff6600'))
 })

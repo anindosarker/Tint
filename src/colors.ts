@@ -351,3 +351,30 @@ export function lightFrameColor(hex: string): string {
   }
   return result
 }
+
+/**
+ * The pale frame of a color stepped by Lighten or Darken from a library color with a tuned light
+ * frame (D31): the hue and chroma of `tuned` (the tuned `lightFrame` of the library color whose
+ * applied color is `base`); only the OKLCH lightness follows the step from `base` to `hex`,
+ * clamped into the pale frame band of D26. The chroma is lowered only where sRGB needs it.
+ */
+export function steppedLightFrameColor(hex: string, base: string, tuned: string): string {
+  const [stepped] = toOklch(hex)
+  const [from] = toOklch(base)
+  const [lightness, chroma, hue] = toOklch(tuned)
+  const target = lightness + stepped - from
+  // Rounding to 8 bits can move the color a little past an edge: step inside until it fits.
+  let result = tuned
+  for (let nudge = 0; nudge <= 0.02; nudge += 0.001) {
+    result = fromOklch([
+      Math.min(LIGHT_FRAME_MAX_LIGHTNESS - nudge, Math.max(LIGHT_FRAME_MIN_LIGHTNESS + nudge, target)),
+      chroma,
+      hue
+    ])
+    const [l] = toOklch(result)
+    if (l >= LIGHT_FRAME_MIN_LIGHTNESS && l <= LIGHT_FRAME_MAX_LIGHTNESS) {
+      break
+    }
+  }
+  return result
+}
