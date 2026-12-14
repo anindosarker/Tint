@@ -1,6 +1,13 @@
 import { assert, test } from 'orca/testing'
 import { PRESETS, contrast, lightFrameColor, mix, toOklch } from './colors'
-import { buildAppearance } from './theme'
+import {
+  LIGHT_ACTIVE_BORDER_MIX,
+  LIGHT_ACTIVE_CARD_MIX,
+  LIGHT_LINE_MIX,
+  LIGHT_MIN_INDICATOR_CONTRAST,
+  LIGHT_SURFACE_MIX,
+  buildAppearance
+} from './theme'
 
 const HEX = /^#[0-9a-f]{6}$/
 const ANSI = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white']
@@ -388,10 +395,13 @@ test('a light color frame: the pale tab bar, a lighter tinted surface and active
   const frame = lightFrameColor('#44419a')
   assert.equal(tokens['--tab-bar'], frame)
   assert.equal(tokens['--tab-inactive'], frame)
-  assert.equal(tokens['--worktree-sidebar'], mix('#ffffff', frame, 0.55))
+  assert.equal(tokens['--worktree-sidebar'], mix('#ffffff', frame, LIGHT_SURFACE_MIX))
   assert.equal(tokens['--tab-active'], tokens['--worktree-sidebar'])
   assert.equal(tokens['--tab-active-foreground'], '#0a0a0a')
   assert.equal(tokens['--tab-active-indicator'], '#44419a')
+  assert.equal(tokens['--worktree-sidebar-active'], mix(tokens['--worktree-sidebar'], '#44419a', LIGHT_ACTIVE_CARD_MIX))
+  assert.equal(tokens['--worktree-sidebar-active-border'], mix(tokens['--worktree-sidebar'], '#44419a', LIGHT_ACTIVE_BORDER_MIX))
+  assert.equal(tokens['--split-divider'], mix(frame, '#44419a', LIGHT_LINE_MIX))
   assert.equal(tokens['--background'], '#ffffff')
   assert.deepEqual(
     Object.fromEntries(
@@ -424,7 +434,7 @@ test('light: every checked pair at 4.5, the active tab lighter than the inactive
     }
     assert.notEqual(tokens['--tab-active'], tokens['--tab-inactive'], `${color} active tab differs`)
     assert.ok(toOklch(tokens['--tab-active'])[0] > toOklch(tokens['--tab-inactive'])[0], `${color} active tab lighter`)
-    assert.ok(contrast(tokens['--tab-active-indicator'], tokens['--tab-active']) >= 4, `${color} line`)
+    assert.ok(contrast(tokens['--tab-active-indicator'], tokens['--tab-active']) >= LIGHT_MIN_INDICATOR_CONTRAST, `${color} line`)
     assert.ok(contrast(tokens['--foreground'], tokens['--worktree-sidebar']) >= 4.5, `${color} status bar text`)
     assert.ok(contrast(tokens['--muted-foreground'], tokens['--worktree-sidebar']) >= 3, `${color} muted status bar text`)
     assert.ok(contrast(tokens['--worktree-sidebar-ring'], tokens['--worktree-sidebar']) >= 2, `${color} ring`)
