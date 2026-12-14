@@ -14,9 +14,9 @@ import {
   parseHex,
   type FavoriteSlot
 } from './colors'
-import { appliedOfLight, calmOf, colorNameOf, favoriteNameOf, fullName, randomLibraryColor } from './palettes'
+import { appearanceOf, appliedOfLight, calmOf, colorNameOf, favoriteNameOf, fullName, randomLibraryColor } from './palettes'
 import type { TintState } from './protocol'
-import { buildAppearance, type Appearance } from './theme'
+import type { Appearance, Mode } from './theme'
 
 const COLORS_KEY = 'colors'
 const FAVORITES_KEY = 'favorites'
@@ -28,6 +28,13 @@ const MOVED_KEY = 'deepColors'
  * an install that already made the D16 move.
  */
 const CALM_KEY = 'calmColors'
+/** The light or dark mode Tint believes the user wants (D27); `dark` when unset. */
+const MODE_KEY = 'mode'
+/**
+ * The host API minor whose `appearance.apply` takes `selectMode` (Orca PR stablyai/orca#68880).
+ * `selectMode: false` publishes a theme without changing Orca's light or dark setting.
+ */
+const SELECT_MODE_MINOR = 11
 const STATUS_ITEM = 'color'
 const SHOW_PANEL = 'tint.showPanel'
 const NO_WORKSPACE = 'Tint: no workspace is active.'
@@ -37,6 +44,28 @@ const CHANGED = 'tint.changed'
 
 
 type Colors = Record<string, string>
+
+/** `appearance.apply` params with the optional `selectMode` of host API 1.11. */
+type ApplyParams = { expectedRevision: string; app: string; terminal: string; selectMode?: boolean }
+
+const otherMode = (mode: Mode): Mode => (mode === 'light' ? 'dark' : 'light')
+
+/** The stored mode; `dark` for no value or a value that is not a mode. */
+async function readMode(orca: OrcaWorkerApi): Promise<Mode> {
+  return (await orca.storage.get(MODE_KEY)) === 'light' ? 'light' : 'dark'
+}
+
+/**
+ * Whether this Orca takes `selectMode` on `appearance.apply`, as its host API version says. With
+ * no version to read, Tint tries it, and an `invalid_params` answer turns it off.
+ */
+function selectModeOf(orca: OrcaWorkerApi): boolean {
+  const api = (orca as { api?: { major?: unknown; minor?: unknown } }).api
+  if (!api || typeof api.major !== 'number' || typeof api.minor !== 'number') {
+    return true
+  }
+  return api.major > 1 || (api.major === 1 && api.minor >= SELECT_MODE_MINOR)
+}
 
 function errorCode(error: unknown): string | undefined {
   return typeof error === 'object' && error !== null && 'code' in error
@@ -131,16 +160,25 @@ async function writeFavorites(orca: OrcaWorkerApi, favorites: readonly FavoriteS
   await orca.storage.set(FAVORITES_KEY, [...favorites])
 }
 
-/** Applies colors to Orca's window, one change at a time, and skips an unchanged appearance. */
+/**
+ * Applies colors to Orca's window, one change at a time, and skips an unchanged appearance. Each
+ * paint publishes the theme of both modes (D27), the stored mode last: an Orca that takes
+ * `selectMode` keeps the user's mode and shows the theme of that mode; an older Orca selects the
+ * theme applied last, so its mode becomes the stored mode.
+ */
 class Painter {
   private lastApplied: string | null = null
+  /** True while Tint sends `selectMode: false`; off for the session after `invalid_params`. */
+  private selectMode: boolean
   /** The status item shown last (JSON of its fields), or undefined before the first update. */
   private lastStatus: string | undefined = undefined
   /** The workspace of the newest `workspace.changed` event, or undefined before the first one. */
   private current: string | null | undefined = undefined
   private queue: Promise<void> = Promise.resolve()
 
-  constructor(private readonly orca: OrcaWorkerApi) {}
+  constructor(private readonly orca: OrcaWorkerApi) {
+    this.selectMode = selectModeOf(orca)
+  }
 
   /** Records the active workspace of a `workspace.changed` event and applies its color. */
   paint(workspaceId: string | null): Promise<void> {
@@ -162,6 +200,12 @@ class Painter {
   private async paintNow(workspaceId: string | null): Promise<void> {
     let color: string | null = null
     let favorites: readonly FavoriteSlot[] = DEFAULT_FAVORITES
+    let mode: Mode = 'dark'
+    try {
+      mode = await readMode(this.orca)
+    } catch (error) {
+      this.orca.log(`Tint: could not read the mode: ${errorText(error)}`)
+    }
     if (workspaceId) {
       try {
         color = (await readColors(this.orca))[workspaceId] ?? null
@@ -170,30 +214,48 @@ class Painter {
         this.orca.log(`Tint: could not read the saved colors: ${errorText(error)}`)
       }
     }
-    const appearance = buildAppearance(color)
-    const key = `${appearance.app}\n${appearance.terminal}`
+    // The other mode first, the stored mode last.
+    const appearances = [appearanceOf(color, otherMode(mode)), appearanceOf(color, mode)]
+    const key = appearances.map((appearance) => `${appearance.app}\n${appearance.terminal}`).join('\n')
     if (key !== this.lastApplied) {
-      if (!(await this.apply(appearance))) {
-        // The window keeps its old colors, so the status bar keeps its old text.
-        return
+      for (const appearance of appearances) {
+        if (!(await this.apply(appearance))) {
+          // The window keeps its old colors, so the status bar keeps its old text.
+          return
+        }
       }
       this.lastApplied = key
     }
     await this.showStatus(color ? (colorNameOf(color, favorites) ?? color) : null)
   }
 
+  /**
+   * One `appearance.read` and one `appearance.apply` at that revision. A `conflict` reads again and
+   * applies once more. An `invalid_params` answer to `selectMode` means this Orca does not know it:
+   * Tint applies again without it and does not send it again in this session.
+   */
   private async apply(appearance: Appearance): Promise<boolean> {
-    for (let attempt = 1; ; attempt += 1) {
+    for (let conflicts = 0; ; ) {
+      const selectMode = this.selectMode
       try {
         const { revision } = await this.orca.host.call('appearance.read')
-        await this.orca.host.call('appearance.apply', {
+        const params: ApplyParams = {
           expectedRevision: revision,
           app: appearance.app,
-          terminal: appearance.terminal
-        })
+          terminal: appearance.terminal,
+          ...(selectMode ? { selectMode: false } : {})
+        }
+        await this.orca.host.call('appearance.apply', params)
         return true
       } catch (error) {
-        if (errorCode(error) === 'conflict' && attempt === 1) {
+        const code = errorCode(error)
+        if (code === 'invalid_params' && selectMode) {
+          this.selectMode = false
+          this.orca.log('Tint: this Orca does not take selectMode, so its mode follows the theme Tint applies last.')
+          continue
+        }
+        if (code === 'conflict' && conflicts === 0) {
+          conflicts += 1
           continue
         }
         this.orca.log(`Tint: could not apply the colors: ${errorText(error)}`)
@@ -237,21 +299,24 @@ async function stateOf(
 ): Promise<TintState> {
   let color: string | null = null
   let favorites: readonly FavoriteSlot[] = DEFAULT_FAVORITES
+  let mode: Mode = 'dark'
   try {
     favorites = await readFavorites(orca)
     color = workspaceId ? ((await readColors(orca))[workspaceId] ?? null) : null
+    mode = await readMode(orca)
   } catch (error) {
     orca.log(`Tint: could not read the saved colors: ${errorText(error)}`)
   }
   if (!workspaceId) {
-    return { workspaceId: null, workspaceName: null, color: null, colorName: null, favorites }
+    return { workspaceId: null, workspaceName: null, color: null, colorName: null, favorites, mode }
   }
   return {
     workspaceId,
     workspaceName,
     color,
     colorName: color ? colorNameOf(color, favorites) : null,
-    favorites
+    favorites,
+    mode
   }
 }
 
@@ -458,6 +523,19 @@ export default function activate(orca: OrcaWorkerApi): void {
     return done('Tint: every workspace has no color now.')
   }
 
+  /** Stores `mode` (D27); the run then applies both themes again, `mode` last. */
+  const setMode =
+    (mode: Mode) =>
+    async (): Promise<Result> => {
+      if ((await readMode(orca)) === mode) {
+        return same(`Tint: the mode is ${mode} already.`)
+      }
+      await orca.storage.set(MODE_KEY, mode)
+      return done(`Tint: ${mode} mode.`)
+    }
+
+  const toggleMode = async (): Promise<Result> => setMode(otherMode(await readMode(orca)))()
+
   for (let slot = 1; slot <= FAVORITE_COUNT; slot += 1) {
     orca.commands.register(`tint.favorite.${slot}`, command(onActive(applyFavorite(slot))))
   }
@@ -471,6 +549,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.commands.register('tint.copy', command(onActive(copy)))
   orca.commands.register('tint.clear', command(onActive(clear)))
   orca.commands.register('tint.clearAll', command(clearAll))
+  orca.commands.register('tint.toggleMode', command(toggleMode))
 
   // The status bar item `color` runs this command (D14). Orca has no call that opens one plugin
   // panel, so it toggles the right sidebar, which opens on the panel it showed last.
@@ -498,6 +577,15 @@ export default function activate(orca: OrcaWorkerApi): void {
       throw invalidParams(`Tint: ${JSON.stringify(raw ?? null)} is not a hex color.`)
     }
     return request(onActive(setHex(hex)))()
+  })
+  // The Tint panel reports the mode of Orca's theme (`orca.on('theme')`) when it differs from the
+  // stored mode, for an Orca that has no `selectMode` (D27).
+  orca.panels.handle('tint.setMode', async (input) => {
+    const mode: unknown = (input as { mode?: unknown } | undefined)?.mode
+    if (mode !== 'light' && mode !== 'dark') {
+      throw invalidParams(`Tint: ${JSON.stringify(mode ?? null)} is not light or dark.`)
+    }
+    return request(setMode(mode))()
   })
   orca.panels.handle('tint.random', request(onActive(random)))
   orca.panels.handle('tint.clear', request(onActive(clear)))

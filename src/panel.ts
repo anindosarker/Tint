@@ -1,11 +1,13 @@
 // The Tint panel in the right sidebar (an HTML panel, module 1.6.9). It connects the page and
 // `orca.plugin` to the view in src/panel-view.ts, which builds the markup and decides what each
 // press does. Every change goes through the worker (src/worker.ts), so the panel and the
-// commands always agree.
+// commands always agree. It also reports the light or dark mode of Orca's theme to the worker (D27).
 import {
   CSS,
   INITIAL,
+  MODE_WATCH,
   NOTE_MS,
+  THEME_SETTLE_MS,
   answered,
   clearNote,
   copied,
@@ -13,11 +15,17 @@ import {
   failed,
   formPickerValue,
   markup,
+  modeAnswered,
+  modeSent,
+  modeToSend,
   navTarget,
   press,
+  schemeOf,
+  themeSeen,
   withReadout,
   withTint,
   type Action,
+  type ModeWatch,
   type NavGroup,
   type Outcome,
   type ViewState
@@ -26,6 +34,9 @@ import type { TintState } from './protocol'
 
 let view: ViewState = INITIAL
 let noteTimer: ReturnType<typeof setTimeout> | undefined
+/** What the panel knows of Orca's light or dark mode (D27); the page class gives the first one. */
+let watch: ModeWatch = themeSeen(MODE_WATCH, schemeOf(document.documentElement.classList))
+let settleTimer: ReturnType<typeof setTimeout> | undefined
 
 const style = document.createElement('style')
 style.textContent = CSS
@@ -315,12 +326,50 @@ orca.plugin.on('tint.changed', (state) => {
   render()
 })
 
+/**
+ * Tells the worker the mode of Orca's theme when it differs from the stored mode (D27). The panel
+ * page stays loaded while hidden (`whenHidden: keep`), so it hears each change of Orca's mode.
+ */
+function checkMode(): void {
+  const mode = modeToSend(watch, view.tint)
+  if (!mode) {
+    return
+  }
+  watch = modeSent(watch, mode)
+  orca.plugin
+    .request('tint.setMode', { mode })
+    .then((state) => {
+      view = withTint(view, state)
+      render()
+    })
+    .catch((error: unknown) => {
+      view = failed(view, messageOf(error))
+      render()
+    })
+    .finally(() => {
+      watch = modeAnswered(watch)
+      settleMode()
+    })
+}
+
+/** Compares the mode once the theme events were quiet for THEME_SETTLE_MS. */
+function settleMode(): void {
+  clearTimeout(settleTimer)
+  settleTimer = setTimeout(checkMode, THEME_SETTLE_MS)
+}
+
+orca.on('theme', (theme) => {
+  watch = themeSeen(watch, theme.colorScheme)
+  settleMode()
+})
+
 render()
 orca.plugin
   .request('tint.state')
   .then((state) => {
     view = withTint(view, state)
     render()
+    settleMode()
   })
   .catch((error: unknown) => {
     view = { ...view, error: `Tint could not read the workspace color: ${messageOf(error)}` }

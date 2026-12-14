@@ -26,7 +26,7 @@
     }
   ],
   "engines": {
-    "orca": ">=1.4.274"
+    "orca": ">=1.4.291"
   },
   "execution": "trusted-worker",
   "pluginApi": 1,
@@ -128,6 +128,10 @@
         "when": "workspace"
       },
       {
+        "id": "tint.toggleMode",
+        "title": "Tint: Toggle light and dark"
+      },
+      {
         "id": "tint.showPanel",
         "title": "Tint: Show color panel",
         "when": "workspace"
@@ -183,6 +187,10 @@
         "command": "tint.clear",
         "key": "Mod+Alt+0",
         "when": "workspace"
+      },
+      {
+        "command": "tint.toggleMode",
+        "key": "Mod+Alt+L"
       }
     ],
     "events": [
@@ -207,7 +215,8 @@
           "mode": "stroke"
         },
         "entry": "src/panel.ts",
-        "ui": "html"
+        "ui": "html",
+        "whenHidden": "keep"
       }
     ]
   }

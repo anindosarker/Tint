@@ -707,3 +707,60 @@ section { min-width: 0; }
   .lib-row { flex-direction: column; align-items: flex-start; gap: 4px; }
 }
 `
+
+// ---------------------------------------------------------------------------------------------
+// Mode (D27)
+//
+// On an Orca without `selectMode`, each `appearance.apply` sets Orca's light or dark mode to the
+// theme Tint applies, so Tint keeps the mode it learns from this panel. The panel hears each
+// `theme` event, waits until they settle and then compares the mode of Orca's theme with the
+// stored mode. Tint publishes the other mode first and the stored mode last, so the events of
+// its own apply settle on the stored mode and send nothing.
+
+export type Mode = TintState['mode']
+
+/** How long the theme events must be quiet before the panel compares the mode, in milliseconds. */
+export const THEME_SETTLE_MS = 600
+
+/** What the panel knows of Orca's mode. */
+export interface ModeWatch {
+  /** The mode of Orca's theme in the newest `theme` event (or the page class); null before one. */
+  readonly scheme: Mode | null
+  /** The mode of a `tint.setMode` request not answered yet, or null. */
+  readonly sent: Mode | null
+}
+
+export const MODE_WATCH: ModeWatch = { scheme: null, sent: null }
+
+/** The mode of the page: Orca puts the class `light` or `dark` on `<html>`. */
+export function schemeOf(classes: { contains(name: string): boolean }): Mode {
+  return classes.contains('light') ? 'light' : 'dark'
+}
+
+/** The watch after a `theme` event (or the first look at the page class). */
+export function themeSeen(watch: ModeWatch, scheme: Mode): ModeWatch {
+  return { ...watch, scheme }
+}
+
+/**
+ * Once the theme events settled: the mode to send with `tint.setMode`, or null. It is the mode of
+ * Orca's theme when it differs from the mode Tint stores (or the one the panel just sent), and
+ * null before the worker answered or before a `theme` event.
+ */
+export function modeToSend(watch: ModeWatch, tint: TintState | null): Mode | null {
+  const expected = watch.sent ?? tint?.mode
+  if (!expected || !watch.scheme || watch.scheme === expected) {
+    return null
+  }
+  return watch.scheme
+}
+
+/** The watch after the panel sent `tint.setMode` with `mode`. */
+export function modeSent(watch: ModeWatch, mode: Mode): ModeWatch {
+  return { ...watch, sent: mode }
+}
+
+/** The watch after the worker answered `tint.setMode` (or refused it). */
+export function modeAnswered(watch: ModeWatch): ModeWatch {
+  return { ...watch, sent: null }
+}
