@@ -47,6 +47,8 @@ function setup(options: {
   keys?: Record<string, unknown>
   initial?: Context | null
   failApply?: (attempt: number) => void
+  /** Milliseconds each `appearance.apply` takes before Orca answers; 0 answers at once. */
+  applyDelay?: number
 }) {
   let revision = 1
   let attempt = 0
@@ -67,7 +69,8 @@ function setup(options: {
           options.failApply?.(attempt)
         }
         revision += 1
-        return { revision: rev(revision), themeId: 'plugin:tint', mode: 'dark', delivery: 'published' }
+        const answer = { revision: rev(revision), themeId: 'plugin:tint', mode: 'dark', delivery: 'published' }
+        return options.applyDelay ? new Promise((resolve) => setTimeout(() => resolve(answer), options.applyDelay)) : answer
       }
     }
   })
@@ -1499,6 +1502,26 @@ test('D34: host API 1.10, tint.setMode, Toggle light and dark and a change D33 n
   const start = after().length
   await worker.emit('workspace.changed', { context: workspace('ws-a') })
   assert.deepEqual(basesOf(after().slice(start)), ['light'])
+  assert.deepEqual(problems(worker), [])
+  await finish(worker)
+})
+
+test('D34: host API 1.10, a settle read due during a paint is dropped, so the next switches keep the stored mode', async () => {
+  // Each apply takes 300 ms, so the settle timer of the mount's apply (1500 ms) fires inside the
+  // paint of the switch to ws-b; its read waits in the paint queue behind that apply.
+  const { host, mount, outside } = setup({
+    colors: { 'ws-a': '#44419a', 'ws-b': '#2e7d32', 'ws-c': '#ff6600' },
+    initial: workspace('ws-a'),
+    applyDelay: 300
+  })
+  const { worker, after } = await mount()
+  await new Promise((resolve) => setTimeout(resolve, 1350))
+  await worker.emit('workspace.changed', { context: workspace('ws-b') })
+  // Orca's own write after Tint's apply (its renderer palette) moves the revision once more.
+  outside()
+  await worker.emit('workspace.changed', { context: workspace('ws-c') })
+  assert.deepEqual(basesOf(after()), ['dark', 'dark'], 'the stored mode only, one apply per switch')
+  assert.equal(host.data().storage.mode, undefined, 'the stored mode is not flipped')
   assert.deepEqual(problems(worker), [])
   await finish(worker)
 })

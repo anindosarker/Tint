@@ -252,6 +252,12 @@ class Painter {
    */
   private kept: string | null = null
   private settleTimer: ReturnType<typeof setTimeout> | undefined = undefined
+  /**
+   * Counts the applies `paintStored` starts. A settle read that waits in the paint queue keeps the
+   * revision only while no newer apply started, so it never keeps a revision from before Orca's
+   * answer to that apply (D33).
+   */
+  private settles = 0
 
   constructor(private readonly orca: OrcaWorkerApi) {
     this.apiUnknown = apiOf(orca) === null
@@ -387,8 +393,11 @@ class Painter {
     if (this.lastSingle === text && this.lastMode === mode && !select) {
       return true
     }
-    // Tint's own apply changes the revision; it is kept again once it settles.
+    // Tint's own apply changes the revision; it is kept again once it settles. A settle read that
+    // is due or already queued belongs to the last apply, so it is dropped.
     this.kept = null
+    this.settles += 1
+    clearTimeout(this.settleTimer)
     this.lastApplied = null
     if (!(await this.apply(stored, mode, select, revision)) && !(await this.apply(stored, mode, select))) {
       this.lastSingle = null
@@ -403,15 +412,20 @@ class Painter {
 
   /**
    * After `REVISION_SETTLE_MS` with no other apply, keeps Orca's revision (D33). Runs in the paint
-   * queue, so it never reads in the middle of a paint.
+   * queue, so it never reads in the middle of a paint; a read queued behind a newer apply does
+   * nothing.
    */
   private settle(): void {
     clearTimeout(this.settleTimer)
     if (this.selectMode) {
       return
     }
+    const settles = this.settles
     this.settleTimer = setTimeout(() => {
       this.queue = this.queue.then(async () => {
+        if (settles !== this.settles) {
+          return
+        }
         try {
           this.kept = (await this.orca.host.call('appearance.read')).revision
         } catch {
