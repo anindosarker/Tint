@@ -363,7 +363,7 @@ class Painter {
       return true
     }
     // The other mode first, the stored mode last; with both already published, the stored one only.
-    if (!published && !(await this.apply(appearanceOf(color, other, origin), other, false, undefined, false))) {
+    if (!published && !(await this.apply(appearanceOf(color, other, origin), other, false))) {
       // The window keeps its old colors, so the status bar keeps its old text. A refused
       // selectMode turned it off: the caller paints the stored mode only.
       return !this.selectMode
@@ -440,9 +440,9 @@ class Painter {
    * start of the paint, used by the first try only). A `conflict` reads again and
    * applies once more. `select` sends no `selectMode`, so Orca selects the theme's mode. An
    * `invalid_params` answer about `selectMode` (its message names it, or the host API version was
-   * unknown) means this Orca does not know it: Tint does not send it again in this session, and
-   * applies again without it when `retryRefused` (with `retryRefused` false it returns false, so
-   * the theme of a mode that is not the stored one never selects that mode, D34). Each apply that
+   * unknown) means this Orca does not know it: Tint does not send it again in this session and
+   * returns false, so the theme of a mode that is not the stored one never selects that mode (D34);
+   * a caller's next apply of the stored mode goes without it. Each apply that
    * Orca takes writes one log line (mode, revision, selectMode), so the applies of a switch can be
    * counted in `orca plugin logs`.
    */
@@ -450,8 +450,7 @@ class Painter {
     appearance: Appearance,
     mode: Mode,
     select: boolean,
-    revision?: string,
-    retryRefused = true
+    revision?: string
   ): Promise<boolean> {
     for (let conflicts = 0, read = revision; ; read = undefined) {
       const selectMode = this.selectMode && !select
@@ -473,10 +472,7 @@ class Painter {
         if (code === 'invalid_params' && selectMode && (this.apiUnknown || errorText(error).includes('selectMode'))) {
           this.selectMode = false
           this.orca.log('Tint: this Orca does not take selectMode, so Tint applies only the theme of its mode.')
-          if (!retryRefused) {
-            return false
-          }
-          continue
+          return false
         }
         if (code === 'conflict' && conflicts === 0) {
           conflicts += 1
