@@ -1797,3 +1797,52 @@ test('task 28: a theme event, tint.setMode and Toggle light and dark never write
   assert.equal(colorWrites(host.calls.slice(start)).length > 0, true)
   await finish(worker)
 })
+
+test('D35: the panel request tint.toggleMode flips the mode, applies it once, posts the state with it and never writes a color', async () => {
+  const colors = { 'ws-a': '#44419a' }
+  const { host, mount } = setup({ colors, initial: workspace('ws-a') })
+  const { worker, after } = await mount()
+  const posts = changes(worker.posts as readonly Post[]).length
+  const start = host.calls.length
+  for (const mode of ['light', 'dark', 'light'] as const) {
+    const begin = after().length
+    const state = await worker.request('tint.toggleMode')
+    assert.deepEqual(state, { ...INDIGO_A, mode }, `answers the state with ${mode}`)
+    assert.equal(host.data().storage.mode, mode, `stores ${mode}`)
+    // Host API 1.10, no selectMode: one apply, of the new mode only (D34).
+    assert.deepEqual(basesOf(after().slice(begin)), [mode], `${mode}: one apply`)
+    assert.deepEqual(changes(worker.posts as readonly Post[]).slice(-1), [{ ...INDIGO_A, mode }], `${mode}: posted`)
+  }
+  assert.equal(changes(worker.posts as readonly Post[]).length, posts + 3)
+  assert.deepEqual(colorWrites(host.calls.slice(start)), [], 'no write of the colors')
+  assert.deepEqual(host.data().storage.colors, colors)
+  assert.deepEqual(problems(worker), [])
+  await finish(worker)
+
+  // No active workspace: the toggle still works and answers the state with the mode.
+  const none = setup({ initial: null })
+  const other = await none.mount()
+  assert.deepEqual(await other.worker.request('tint.toggleMode'), { ...NONE, mode: 'light' })
+  assert.equal(none.host.data().storage.mode, 'light')
+  assert.deepEqual(basesOf(other.after()), ['light'])
+  assert.deepEqual(colorWrites(other.after()), [])
+  await finish(other.worker)
+})
+
+test('D35: tint.toggleMode does what Tint: Toggle light and dark does, on host API 1.11 too', async () => {
+  const seen: unknown[] = []
+  const { host, mount } = setup({
+    module: onOrca({ major: 1, minor: 11 }, seen),
+    colors: { 'ws-a': '#44419a' },
+    initial: workspace('ws-a')
+  })
+  const { worker, after } = await mount()
+  const start = host.calls.length
+  assert.equal((await worker.request('tint.toggleMode')).mode, 'light')
+  assert.deepEqual(basesOf(after()), ['light'])
+  assert.deepEqual(seen.slice(2), [undefined], 'the toggle selects light, as the command does')
+  assert.equal(await worker.command('tint.toggleMode'), 'Tint: dark mode.')
+  assert.equal((await worker.request('tint.state')).mode, 'dark')
+  assert.deepEqual(colorWrites(host.calls.slice(start)), [])
+  await finish(worker)
+})

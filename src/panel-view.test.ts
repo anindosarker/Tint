@@ -16,6 +16,7 @@ import {
   modeAnswered,
   modeSent,
   modeToSend,
+  modeToggled,
   navTarget,
   press,
   rebuilt,
@@ -167,6 +168,7 @@ test('each press sends its request', () => {
   assert.deepEqual(press(state, { type: 'darken' }).request, { name: 'tint.darken' })
   assert.deepEqual(press(state, { type: 'lighten' }).request, { name: 'tint.lighten' })
   assert.deepEqual(press(state, { type: 'clear' }).request, { name: 'tint.clear' })
+  assert.deepEqual(press(state, { type: 'toggleMode' }).request, { name: 'tint.toggleMode' })
   const copy = press(state, { type: 'copy' })
   assert.equal(copy.copy, '#1a6e9c')
   assert.equal(copy.request, undefined)
@@ -284,12 +286,16 @@ test('the form of an empty slot starts with the workspace color, or empty with n
   assert.ok(isDisabled(withLabel(html, 'useCurrent')))
 })
 
-test('no workspace: the box, every control disabled, no ring', () => {
+test('no workspace: the box, every control but the light and dark button disabled, no ring', () => {
   const html = markup(view(NO_WORKSPACE))
   assert.match(html, /<div class="placeholder tall">No workspace is active\.<\/div>/)
   const all = controls(html)
-  assert.ok(all.length >= 60 + 8 + 5 + 4)
-  assert.deepEqual(all.filter((tag) => !isDisabled(tag)), [])
+  assert.ok(all.length >= 60 + 8 + 6 + 4)
+  assert.deepEqual(
+    all.filter((tag) => !isDisabled(tag)),
+    [withLabel(html, 'Switch to light mode')],
+    'only the light and dark button (D35)'
+  )
   noMatch(html, /aria-current|class="[^"]*\bring\b/)
   // The favorites and the library still show their colors.
   assert.match(html, /data-swatch="#44419a"/)
@@ -416,6 +422,7 @@ test('the Tab order of the controls follows module 1.6.9', () => {
     'lighten',
     'copy',
     'clear',
+    'toggleMode',
     'toggleEdit',
     'tile-2',
     'form-name',
@@ -637,4 +644,73 @@ test("task 28: Orca's theme events and the state Tint posts after a mode switch 
   assert.equal(modeToSend(watch, state.tint), null, 'the echo of the own apply sends nothing')
   assert.equal(state.tint?.color, OCEAN.color)
   assert.equal(press(state, { type: 'pickerChange', value: '#19699a' }).request, undefined)
+})
+
+// D35: Darken and Lighten stop looking like a light/dark switch; a real one ends the row.
+
+/** The path data of Lucide moon and sun, as the panel draws them. */
+const MOON = 'M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z'
+const SUN_RAY = 'M12 2v2'
+/** The whole `<button ...>...</button>` of the control with `key`. */
+const buttonOf = (html: string, key: string): string => {
+  const found = new RegExp(`<button\\b[^>]*data-key="${key}"[^>]*>.*?</button>`).exec(html)?.[0]
+  assert.ok(found, `a button ${key}`)
+  return found
+}
+
+test('D35: Darken and Lighten have no moon or sun icon, keep their tooltips and place, and send the same requests', () => {
+  for (const tint of [OCEAN, { ...OCEAN, mode: 'light' as const }]) {
+    const html = markup(view(tint))
+    const darken = buttonOf(html, 'darken')
+    const lighten = buttonOf(html, 'lighten')
+    for (const button of [darken, lighten]) {
+      assert.ok(!button.includes(MOON), 'no moon')
+      assert.ok(!button.includes(SUN_RAY), 'no sun')
+    }
+    // Lucide circle-minus and circle-plus.
+    assert.match(darken, /aria-label="Darken color" title="Darken color"/)
+    assert.match(darken, /<circle cx="12" cy="12" r="10"\/><path d="M8 12h8"\/><\/svg>/)
+    assert.match(lighten, /aria-label="Lighten color" title="Lighten color"/)
+    assert.match(lighten, /<path d="M8 12h8"\/><path d="M12 8v8"\/>/)
+    // The row order: Random, Darken, Lighten, Copy, Clear, then the light and dark button.
+    const keys = buttons(html.slice(html.indexOf('<div class="actions">'), html.indexOf('<p class="note"')))
+      .map((tag) => /data-key="([^"]*)"/.exec(tag)?.[1])
+    assert.deepEqual(keys, ['random', 'darken', 'lighten', 'copy', 'clear', 'toggleMode'])
+  }
+  assert.deepEqual(press(view(OCEAN), { type: 'darken' }).request, { name: 'tint.darken' })
+  assert.deepEqual(press(view(OCEAN), { type: 'lighten' }).request, { name: 'tint.lighten' })
+})
+
+test('D35: the light and dark button shows the mode it switches to and sends tint.toggleMode', () => {
+  const light = buttonOf(markup(view({ ...OCEAN, mode: 'light' })), 'toggleMode')
+  assert.match(light, /aria-label="Switch to dark mode" title="Switch to dark mode"/)
+  assert.ok(light.includes(MOON), 'a moon in light mode')
+  assert.ok(!light.includes(SUN_RAY))
+  const dark = buttonOf(markup(view(OCEAN)), 'toggleMode')
+  assert.match(dark, /aria-label="Switch to light mode" title="Switch to light mode"/)
+  assert.ok(dark.includes(SUN_RAY), 'a sun in dark mode')
+  assert.ok(!dark.includes(MOON))
+  for (const tint of [OCEAN, NO_COLOR, NO_WORKSPACE, { ...NO_WORKSPACE, mode: 'light' as const }]) {
+    const state = view(tint)
+    const outcome = press(state, { type: 'toggleMode' })
+    assert.deepEqual(outcome.request, { name: 'tint.toggleMode' }, `sent with ${tint.workspaceId ?? 'no workspace'}`)
+    assert.equal(outcome.state, state, 'the panel state stays')
+    assert.ok(!isDisabled(withLabel(markup(state), 'toggleMode')))
+  }
+  // Loading: disabled, nothing sent.
+  assert.ok(isDisabled(withLabel(markup(INITIAL), 'toggleMode')))
+  assert.equal(press(INITIAL, { type: 'toggleMode' }).request, undefined)
+})
+
+test('D35: while tint.toggleMode is out, the theme events of its apply send no tint.setMode', () => {
+  const dark = withTint(INITIAL, OCEAN)
+  // The toggle to light is sent; Orca's theme events settle on light before the answer.
+  let watch = modeToggled(themeSeen(MODE_WATCH, 'dark'), dark.tint)
+  watch = themeSeen(watch, 'light')
+  assert.equal(modeToSend(watch, dark.tint), null)
+  // The answer brings mode light: still nothing to send.
+  watch = modeAnswered(watch)
+  assert.equal(modeToSend(watch, { ...OCEAN, mode: 'light' }), null)
+  // Before the state arrived, a toggle changes nothing in the watch.
+  assert.deepEqual(modeToggled(MODE_WATCH, null), MODE_WATCH)
 })
