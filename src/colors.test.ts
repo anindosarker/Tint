@@ -15,12 +15,14 @@ import {
   frameColor,
   lightFrameColor,
   mix,
+  mixOklch,
   nameOf,
   parseFavorites,
   parseHex,
   movedPresetOf,
   presetOf,
   readableOn,
+  oklabDistance,
   shade,
   toOklch
 } from './colors'
@@ -221,4 +223,25 @@ test('lightFrameColor halves the chroma of a color it moves, keeps a pale one an
   assert.equal(lightFrameColor(pale), pale)
   assert.equal(lightFrameColor('44419A'), lightFrameColor('#44419a'))
   assert.throws(() => lightFrameColor('blue'))
+})
+
+test('mixOklch gives the exact ends and moves straight in OKLCH between them (D36)', () => {
+  assert.equal(mixOklch('#44419a', '#ff6600', 0), '#44419a')
+  assert.equal(mixOklch('#44419a', '#ff6600', 1), '#ff6600')
+  assert.equal(mixOklch('#44419a', '#44419a', 0.5), '#44419a')
+  const steps = [0.2, 0.4, 0.6, 0.8].map((ratio) => mixOklch('#44419a', '#ff6600', ratio))
+  const [fromL] = toOklch('#44419a')
+  const [toL] = toOklch('#ff6600')
+  steps.forEach((hex, index) => {
+    const ratio = (index + 1) / 5
+    assert.ok(Math.abs(toOklch(hex)[0] - (fromL + (toL - fromL) * ratio)) < 0.01, `${hex}: lightness at ${ratio}`)
+  })
+  const gaps = ['#44419a', ...steps, '#ff6600'].map((hex) => oklabDistance(hex, '#ff6600'))
+  gaps.slice(1).forEach((gap, index) => assert.ok(gap < gaps[index], 'each step nearer the end'))
+  // The hue goes the shorter way round: red (about 29) to magenta (about 328) passes 0, not green.
+  const [, , hue] = toOklch(mixOklch('#ff0000', '#ff00ff', 0.5))
+  assert.ok(hue > 328 || hue < 29, `hue ${hue} stays between magenta and red`)
+  // A gray takes the other color's hue, so no third hue shows up.
+  const [, , grayHue] = toOklch(mixOklch('#808080', '#0000ff', 0.5))
+  assert.ok(Math.abs(grayHue - toOklch('#0000ff')[2]) < 2, 'the hue of blue')
 })

@@ -1,6 +1,6 @@
 // Runs src/worker.ts's activate(orca) over a mock host that answers the appearance calls.
 import { assert, hostError, mockHost, mountWorker, test } from 'orca/testing'
-import { DEFAULT_FAVORITES, PRESETS, adjustLightness, contrast, frameColor, lightFrameColor, mix, readableOn } from './colors'
+import { DEFAULT_FAVORITES, PRESETS, adjustLightness, contrast, frameColor, lightFrameColor, mix, oklabDistance, readableOn } from './colors'
 import { V1_APPLIED, appearanceOf, fullName, lightFrameOf, windowLibrary } from './palettes'
 import {
   INITIAL,
@@ -16,7 +16,7 @@ import {
   type ViewState
 } from './panel-view'
 import type { TintState } from './protocol'
-import { buildAppearance, type Mode } from './theme'
+import { blendAppearance, buildAppearance, type Mode } from './theme'
 import * as main from './worker'
 
 type Host = ReturnType<typeof mockHost>
@@ -51,11 +51,17 @@ function setup(options: {
   applyDelay?: number
   /** Milliseconds each `storage.get` of the worker takes after the mount; 0 answers at once. */
   readDelay?: number
+  /**
+   * The themes of a fade (D36) for the default module: 1 (no fade) unless a test of the fade
+   * asks for `main.FADE_STEPS`, so the older tests count one apply per paint.
+   */
+  fadeSteps?: number
 }) {
   let revision = 1
   let attempt = 0
   let mounted = false
-  const module = options.readDelay ? slowReads(options.module ?? main, () => (mounted ? (options.readDelay ?? 0) : 0)) : (options.module ?? main)
+  const base = options.module ?? fading(options.fadeSteps ?? 1)
+  const module = options.readDelay ? slowReads(base, () => (mounted ? (options.readDelay ?? 0) : 0)) : base
   const host = mockHost({
     storage: Object.fromEntries(
       Object.entries({ ...options.keys, colors: options.colors, favorites: options.favorites }).filter(
@@ -96,6 +102,11 @@ function setup(options: {
       return { worker, after: () => host.calls.slice(start) }
     }
   }
+}
+
+/** The worker module with `steps` themes per fade (D36); 1 turns the fade off. */
+function fading(steps: number): typeof main {
+  return { ...main, default: (orca: Parameters<typeof main.default>[0]) => main.start(orca, steps) } as typeof main
 }
 
 /** `module` with each `storage.get` of the worker answered after `delay()` milliseconds. */
@@ -142,7 +153,7 @@ function tokensOf(params: ApplyParams): Record<string, string> {
 
 /** The log lines of `worker` but the one line of each apply Orca took (D34). */
 function problems(worker: { logs: readonly unknown[] }): unknown[] {
-  return worker.logs.filter((line) => !String(line).startsWith(main.APPLY_LOG))
+  return worker.logs.filter((line) => !String(line).startsWith(main.APPLY_LOG) && !String(line).startsWith(main.PAINT_LOG))
 }
 
 /** The mock host records no refused call; then the worker stops. */
@@ -1045,7 +1056,7 @@ const basesOf = (calls: readonly { method: string; params: unknown }[]): string[
  * takes `selectMode`: the wrapper records it and hands the mock host (API 1.10, which refuses the
  * key) the call without it.
  */
-function onOrca(api: { major: number; minor: number } | undefined, seen?: unknown[]): typeof main {
+function onOrca(api: { major: number; minor: number } | undefined, seen?: unknown[], fadeSteps = 1): typeof main {
   return {
     default(orca: Parameters<typeof main.default>[0]) {
       const host = Object.create(orca.host) as typeof orca.host
@@ -1061,7 +1072,7 @@ function onOrca(api: { major: number; minor: number } | undefined, seen?: unknow
         }
       })
       const wrapped = Object.create(orca, { api: { value: api }, host: { value: host } }) as typeof orca
-      return main.default(wrapped)
+      return main.start(wrapped, fadeSteps)
     }
   } as typeof main
 }
@@ -1460,6 +1471,9 @@ const NO_MODE_ACTIONS: [string, (worker: Worker) => Promise<unknown>][] = [
   ['tint.set', (worker) => worker.request('tint.set', { hex: '#123456' })],
   ['tint.random command', (worker) => worker.command('tint.random')],
   ['tint.random request', (worker) => worker.request('tint.random')],
+  // A fixed color, mid lightness and not a library color: a random library color may sit at the top
+  // of the light frame band, where Lighten changes nothing that the light theme shows.
+  ['tint.set before Lighten', (worker) => worker.request('tint.set', { hex: '#3a6b8c' })],
   ['tint.lighten command', (worker) => worker.command('tint.lighten')],
   ['tint.darken command', (worker) => worker.command('tint.darken')],
   ['tint.lighten request', (worker) => worker.request('tint.lighten')],
@@ -1844,5 +1858,206 @@ test('D35: tint.toggleMode does what Tint: Toggle light and dark does, on host A
   assert.equal(await worker.command('tint.toggleMode'), 'Tint: dark mode.')
   assert.equal((await worker.request('tint.state')).mode, 'dark')
   assert.deepEqual(colorWrites(host.calls.slice(start)), [])
+  await finish(worker)
+})
+
+// ---------------------------------------------------------------------------------------------
+// D36: a workspace switch or a color change fades the window color in a few quick steps. These
+// tests run the fade with FADE (5) steps, whatever `main.FADE_STEPS` is set to after the measurement.
+
+const FADE = 5
+
+/** The paint log line of a paint of `n` applies (D36). */
+const PAINT_LINE = (n: number): RegExp =>
+  new RegExp(`^${main.PAINT_LOG} ${n} steps in \\d+ ms \\(read\\+apply \\d+ ms each\\)$`)
+
+test('D36: host API 1.10, a switch fades in 5 applies of the stored mode, frame tokens moving in OKLCH, the last one exact', async () => {
+  for (const mode of ['dark', 'light'] as const) {
+    const { host, mount } = setup({
+      colors: { 'ws-a': '#44419a', 'ws-b': '#ff6600' },
+      keys: { mode },
+      initial: workspace('ws-a'),
+      fadeSteps: FADE
+    })
+    const { worker, after } = await mount()
+    const logs = worker.logs.length
+    const began = Date.now()
+    await worker.emit('workspace.changed', { context: workspace('ws-b') })
+    const took = Date.now() - began
+    const applies = only<ApplyParams & { selectMode?: boolean }>(after(), 'appearance.apply')
+    assert.equal(applies.length, FADE, `${mode}: about 5 applies`)
+    assert.deepEqual(applies.map(baseOf), Array(FADE).fill(mode), `${mode}: each step the stored mode only (D34)`)
+    assert.ok(applies.every((params) => !('selectMode' in params)), `${mode}: no selectMode`)
+    const from = appearanceOf('#44419a', mode, null)
+    const to = appearanceOf('#ff6600', mode, null)
+    applies.forEach((params, index) => {
+      assert.equal(params.app, blendAppearance(from, to, (index + 1) / FADE).app, `${mode}: step ${index + 1} mixed in OKLCH`)
+      assert.equal(params.terminal, to.terminal)
+    })
+    assert.equal(applies[FADE - 1].app, to.app, `${mode}: the last apply is the exact new theme`)
+    // The frame token moves from the old value toward the new one at each step.
+    const frame = (app: string): string => (JSON.parse(app) as { tokens: Record<string, string> }).tokens['--tab-bar']
+    const values = [from.app, ...applies.map((params) => params.app)].map(frame)
+    assert.equal(new Set(values).size, FADE + 1, `${mode}: every step shows a new frame color`)
+    const distances = values.map((value) => oklabDistance(value, frame(to.app)))
+    for (let index = 1; index < distances.length; index += 1) {
+      assert.ok(distances[index] < distances[index - 1], `${mode}: step ${index} is nearer the new color`)
+    }
+    assert.ok(took >= main.FADE_MS * 0.7, `${mode}: the fade takes about ${main.FADE_MS} ms (took ${took} ms)`)
+    const lines = worker.logs.slice(logs).map(String).filter((line) => line.startsWith(main.PAINT_LOG))
+    assert.equal(lines.length, 1, `${mode}: one paint log line`)
+    assert.match(lines[0], PAINT_LINE(FADE))
+    assert.equal(lastStatus(host).text, '● #ff6600', 'the status bar names ws-b')
+    assert.equal(host.data().storage.mode, mode, 'the mode is not changed')
+    assert.deepEqual(problems(worker), [])
+    await finish(worker)
+  }
+})
+
+test('D36: host API 1.10, every switch, tint.set, Random, Lighten and Darken fades in the stored mode only', async () => {
+  for (const mode of ['dark', 'light'] as const) {
+    const { host, mount } = setup({
+      colors: { 'ws-a': '#44419a', 'ws-b': '#ff6600' },
+      keys: { mode },
+      initial: workspace('ws-a'),
+      fadeSteps: FADE
+    })
+    const { worker } = await mount()
+    for (const [name, action] of NO_MODE_ACTIONS) {
+      const start = host.calls.length
+      const logs = worker.logs.length
+      await action(worker)
+      const calls = host.calls.slice(start)
+      assert.deepEqual(basesOf(calls), Array(FADE).fill(mode), `${mode}: ${name} fades in the stored mode only`)
+      const applies = only<ApplyParams & { selectMode?: boolean }>(calls, 'appearance.apply')
+      assert.ok(applies.every((params) => !('selectMode' in params)), `${mode}: ${name} sends no selectMode`)
+      assert.equal(applyLogs(worker.logs.slice(logs)).length, FADE, `${mode}: ${name} one log line per apply`)
+    }
+    assert.equal(host.data().storage.mode, mode, 'no action changed the mode')
+    assert.deepEqual(problems(worker), [])
+    await finish(worker)
+  }
+})
+
+test('D36: a second switch during a fade stops it and ends on the newest workspace exact theme', async () => {
+  const { host, mount } = setup({
+    colors: { 'ws-a': '#44419a', 'ws-b': '#ff6600', 'ws-c': '#2e7d32' },
+    initial: workspace('ws-a'),
+    fadeSteps: FADE
+  })
+  const { worker, after } = await mount()
+  const first = worker.emit('workspace.changed', { context: workspace('ws-b') })
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  const midway = only<ApplyParams>(after(), 'appearance.apply').length
+  assert.ok(midway > 0 && midway < FADE, `the fade to ws-b is running (${midway} applies)`)
+  await Promise.all([first, worker.emit('workspace.changed', { context: workspace('ws-c') })])
+  const applies = only<ApplyParams>(after(), 'appearance.apply')
+  const toB = appearanceOf('#ff6600', 'dark', null).app
+  const toC = appearanceOf('#2e7d32', 'dark', null).app
+  assert.ok(!applies.some((params) => params.app === toB), 'the fade to ws-b never reaches its end')
+  assert.equal(applies[applies.length - 1].app, toC, 'the last apply is the exact theme of ws-c')
+  assert.ok(applies.length < 2 * FADE, 'the fade to ws-b stopped')
+  assert.deepEqual(basesOf(after()), Array(applies.length).fill('dark'), 'the stored mode only (D34)')
+  assert.equal(lastStatus(host).text, '● #2e7d32', 'the status bar names ws-c')
+  // Nothing is left to apply: the same workspace again changes nothing.
+  const start = after().length
+  await worker.emit('workspace.changed', { context: workspace('ws-c') })
+  assert.equal(only<ApplyParams>(after().slice(start), 'appearance.apply').length, 0)
+  assert.deepEqual(problems(worker), [])
+  await finish(worker)
+})
+
+test('D36: switches sent together fade only to the newest workspace, in the stored mode', async () => {
+  const { host, mount } = setup({
+    colors: { 'ws-a': '#44419a', 'ws-b': '#2e7d32', 'ws-c': '#ff6600', 'ws-d': '#123456' },
+    initial: workspace('ws-a'),
+    fadeSteps: FADE
+  })
+  const { worker, after } = await mount()
+  await Promise.all(
+    ['ws-b', 'ws-c', 'ws-a', 'ws-d'].map((id) => worker.emit('workspace.changed', { context: workspace(id) }))
+  )
+  const applies = only<ApplyParams>(after(), 'appearance.apply')
+  assert.equal(applies.length, FADE, 'one fade')
+  assert.deepEqual(applies.map(baseOf), Array(FADE).fill('dark'), 'the stored mode')
+  const from = appearanceOf('#44419a', 'dark', null)
+  const to = appearanceOf('#123456', 'dark', null)
+  applies.forEach((params, index) => assert.equal(params.app, blendAppearance(from, to, (index + 1) / FADE).app))
+  assert.equal(host.data().storage.mode, undefined)
+  await finish(worker)
+})
+
+test('D36: no fade for the base theme, the first paint, a mode change or the toggle', async () => {
+  const { host, mount } = setup({
+    colors: { 'ws-a': '#44419a', 'ws-b': '#ff6600' },
+    initial: workspace('ws-a'),
+    fadeSteps: FADE
+  })
+  // The mount's first paint is checked in setup: one apply.
+  const { worker, after } = await mount()
+  const steps: [string, () => Promise<unknown>, string[]][] = [
+    ['to a workspace with no color', () => worker.emit('workspace.changed', { context: workspace('ws-none') }), ['dark']],
+    ['from the base theme to a color', () => worker.emit('workspace.changed', { context: workspace('ws-a') }), ['dark']],
+    ['tint.clear', () => worker.command('tint.clear'), ['dark']],
+    ['a color on the base theme', () => worker.request('tint.set', { hex: '#44419a' }), ['dark']],
+    ['tint.setMode light', () => worker.request('tint.setMode', { mode: 'light' }), ['light']],
+    ['toggle to dark', () => worker.command('tint.toggleMode'), ['dark']],
+    ['toggle to light', () => worker.command('tint.toggleMode'), ['light']]
+  ]
+  for (const [name, step, bases] of steps) {
+    const start = after().length
+    const logs = worker.logs.length
+    await step()
+    assert.deepEqual(basesOf(after().slice(start)), bases, `${name}: one apply, no fade`)
+    const lines = worker.logs.slice(logs).map(String).filter((line) => line.startsWith(main.PAINT_LOG))
+    assert.equal(lines.length, 1, `${name}: one paint log line`)
+    assert.match(lines[0], PAINT_LINE(1))
+  }
+  assert.equal(host.data().storage.mode, 'light')
+  assert.deepEqual(problems(worker), [])
+  await finish(worker)
+})
+
+test('D36: D33 keeps the revision after the last step of a fade, so a fade never reads as a mode change', async () => {
+  const { host, mount, outside } = setup({
+    colors: { 'ws-a': '#44419a', 'ws-b': '#ff6600', 'ws-c': '#2e7d32' },
+    initial: workspace('ws-a'),
+    fadeSteps: FADE
+  })
+  const { worker, after } = await mount()
+  await settled()
+  await worker.emit('workspace.changed', { context: workspace('ws-b') })
+  await settled()
+  await worker.emit('workspace.changed', { context: workspace('ws-c') })
+  assert.deepEqual(basesOf(after()), Array(2 * FADE).fill('dark'), 'no flip: two fades in dark')
+  assert.equal(host.data().storage.mode, undefined)
+  // A change made in Orca after a fade is still noticed, at the next switch: light, no fade.
+  await settled()
+  outside()
+  const start = after().length
+  await worker.emit('workspace.changed', { context: workspace('ws-a') })
+  assert.deepEqual(basesOf(after().slice(start)), ['light'], 'the noticed mode only, once')
+  assert.equal(host.data().storage.mode, 'light')
+  assert.deepEqual(problems(worker), [])
+  await finish(worker)
+})
+
+test('D36: host API 1.11, a switch fades the stored mode with selectMode false, then publishes both themes', async () => {
+  const seen: unknown[] = []
+  const { host, mount } = setup({
+    module: onOrca({ major: 1, minor: 11 }, seen, FADE),
+    colors: { 'ws-a': '#44419a', 'ws-b': '#ff6600' },
+    initial: workspace('ws-a')
+  })
+  const { worker, after } = await mount()
+  const from = seen.length
+  await worker.emit('workspace.changed', { context: workspace('ws-b') })
+  assert.deepEqual(basesOf(after()), [...Array(FADE - 1).fill('dark'), 'light', 'dark'], 'in-between dark steps, then both')
+  assert.deepEqual(seen.slice(from), Array(FADE + 1).fill(false), 'selectMode false on every apply')
+  const applies = only<ApplyParams>(after(), 'appearance.apply')
+  assert.equal(applies[FADE].app, appearanceOf('#ff6600', 'dark', null).app, 'the last apply is exact')
+  assert.equal(applies[FADE - 1].app, appearanceOf('#ff6600', 'light', null).app)
+  assert.equal(lastStatus(host).text, '● #ff6600', 'the status bar names ws-b')
+  assert.deepEqual(problems(worker), [])
   await finish(worker)
 })

@@ -394,3 +394,30 @@ export function steppedLightFrameColor(hex: string, base: string, tuned: string)
   }
   return result
 }
+
+// ---------------------------------------------------------------------------------------------
+// The fade of a workspace switch or a color change (D36).
+
+/** Below this OKLCH chroma a color has no hue worth keeping (a gray), so the other side's hue is used. */
+const GRAY_CHROMA = 0.002
+
+/**
+ * `hex` moved `ratio` (0 to 1) of the way toward `other` in OKLCH (D36): lightness and chroma
+ * straight, the hue along the shorter way round (a gray takes the other color's hue). The ends
+ * come back exact: `hex` at 0 or below, `other` at 1 or above, and `hex` when both are the same.
+ */
+export function mixOklch(hex: string, other: string, ratio: number): string {
+  if (hex === other || ratio <= 0) {
+    return hex
+  }
+  if (ratio >= 1) {
+    return other
+  }
+  const [fromL, fromC, fromH] = toOklch(hex)
+  const [toL, toC, toH] = toOklch(other)
+  const startHue = fromC < GRAY_CHROMA ? toH : fromH
+  const endHue = toC < GRAY_CHROMA ? startHue : toH
+  const turn = ((((endHue - startHue) % 360) + 540) % 360) - 180
+  const hue = (((startHue + turn * ratio) % 360) + 360) % 360
+  return fromOklch([fromL + (toL - fromL) * ratio, fromC + (toC - fromC) * ratio, hue])
+}
