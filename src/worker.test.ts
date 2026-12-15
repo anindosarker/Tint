@@ -49,10 +49,13 @@ function setup(options: {
   failApply?: (attempt: number) => void
   /** Milliseconds each `appearance.apply` takes before Orca answers; 0 answers at once. */
   applyDelay?: number
+  /** Milliseconds each `storage.get` of the worker takes after the mount; 0 answers at once. */
+  readDelay?: number
 }) {
   let revision = 1
   let attempt = 0
   let mounted = false
+  const module = options.readDelay ? slowReads(options.module ?? main, () => (mounted ? (options.readDelay ?? 0) : 0)) : (options.module ?? main)
   const host = mockHost({
     storage: Object.fromEntries(
       Object.entries({ ...options.keys, colors: options.colors, favorites: options.favorites }).filter(
@@ -81,7 +84,7 @@ function setup(options: {
       revision += 1
     },
     async mount() {
-      const worker = await mountWorker(options.module ?? main, { host })
+      const worker = await mountWorker(module, { host })
       // Settles the first delivery of the current context; the same context again applies nothing.
       await worker.emit('workspace.changed', { context: options.initial ?? null })
       // Host API 1.11 (a wrapper module here) publishes both modes; 1.10 only the stored mode (D34).
@@ -93,6 +96,27 @@ function setup(options: {
       return { worker, after: () => host.calls.slice(start) }
     }
   }
+}
+
+/** `module` with each `storage.get` of the worker answered after `delay()` milliseconds. */
+function slowReads(module: typeof main, delay: () => number): typeof main {
+  return {
+    ...module,
+    default(orca: Parameters<typeof main.default>[0]) {
+      const storage = Object.create(orca.storage) as typeof orca.storage
+      const get = orca.storage.get.bind(orca.storage)
+      Object.defineProperty(storage, 'get', {
+        value: async (key: string) => {
+          const ms = delay()
+          if (ms > 0) {
+            await new Promise((resolve) => setTimeout(resolve, ms))
+          }
+          return get(key)
+        }
+      })
+      return module.default(Object.create(orca, { storage: { value: storage } }) as typeof orca)
+    }
+  } as typeof main
 }
 
 function only<T>(calls: readonly { method: string; params: unknown }[], method: string): T[] {
@@ -1507,8 +1531,8 @@ test('D34: host API 1.10, tint.setMode, Toggle light and dark and a change D33 n
 })
 
 test('D34: host API 1.10, a settle read due during a paint is dropped, so the next switches keep the stored mode', async () => {
-  // Each apply takes 300 ms, so the settle timer of the mount's apply (1500 ms) fires inside the
-  // paint of the switch to ws-b; its read waits in the paint queue behind that apply.
+  // Each apply takes 300 ms, so the settle timer of the mount's apply (1500 ms) is due during the
+  // paint of the switch to ws-b; paintStored cancels it before the apply, so it never reads.
   const { host, mount, outside } = setup({
     colors: { 'ws-a': '#44419a', 'ws-b': '#2e7d32', 'ws-c': '#ff6600' },
     initial: workspace('ws-a'),
@@ -1516,6 +1540,27 @@ test('D34: host API 1.10, a settle read due during a paint is dropped, so the ne
   })
   const { worker, after } = await mount()
   await new Promise((resolve) => setTimeout(resolve, 1350))
+  await worker.emit('workspace.changed', { context: workspace('ws-b') })
+  // Orca's own write after Tint's apply (its renderer palette) moves the revision once more.
+  outside()
+  await worker.emit('workspace.changed', { context: workspace('ws-c') })
+  assert.deepEqual(basesOf(after()), ['dark', 'dark'], 'the stored mode only, one apply per switch')
+  assert.equal(host.data().storage.mode, undefined, 'the stored mode is not flipped')
+  assert.deepEqual(problems(worker), [])
+  await finish(worker)
+})
+
+test('D34: host API 1.10, a settle read that fires during the storage reads of a paint is dropped', async () => {
+  // Each storage read takes 100 ms, so the settle timer of the mount's apply (1500 ms) fires after
+  // the paint of the switch to ws-b is queued and before paintStored starts its apply: its read
+  // waits in the paint queue behind that apply, and the settle counter drops it.
+  const { host, mount, outside } = setup({
+    colors: { 'ws-a': '#44419a', 'ws-b': '#2e7d32', 'ws-c': '#ff6600' },
+    initial: workspace('ws-a'),
+    readDelay: 100
+  })
+  const { worker, after } = await mount()
+  await new Promise((resolve) => setTimeout(resolve, 1300))
   await worker.emit('workspace.changed', { context: workspace('ws-b') })
   // Orca's own write after Tint's apply (its renderer palette) moves the revision once more.
   outside()
