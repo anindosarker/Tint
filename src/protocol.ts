@@ -34,6 +34,12 @@ declare module 'orca' {
      * again with that mode last (D27); fails with `invalid_params` for another value.
      */
     'tint.setMode': { input: { mode: Mode }; output: TintState }
+    /**
+     * Flips the stored light or dark mode and selects it in Orca, as the command
+     * `Tint: Toggle light and dark` does (D35); never changes a workspace color. Works also with
+     * no active workspace.
+     */
+    'tint.toggleMode': { output: TintState }
     /** Saves a random color that differs from the present color. */
     'tint.random': { output: TintState }
     /**

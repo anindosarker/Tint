@@ -18,6 +18,7 @@ import {
   modeAnswered,
   modeSent,
   modeToSend,
+  modeToggled,
   navTarget,
   press,
   rebuilt,
@@ -179,11 +180,21 @@ async function send(outcome: Outcome): Promise<void> {
   if (!request) {
     return
   }
+  // The light and dark button (D35): Orca's theme events of the toggle's own apply may settle
+  // before the answer, so the watch expects the new mode until then and sends no tint.setMode.
+  const toggling = request.name === 'tint.toggleMode'
+  if (toggling) {
+    watch = modeToggled(watch, view.tint)
+  }
   try {
     const tint = (await orca.plugin.request(request.name, request.input as never)) as TintState
     view = answered(view, tint, outcome.after)
   } catch (error) {
     view = failed(view, messageOf(error))
+  } finally {
+    if (toggling) {
+      watch = modeAnswered(watch)
+    }
   }
   render()
 }
@@ -216,6 +227,7 @@ function actionOf(element: HTMLElement): Action | null {
     case 'random':
     case 'darken':
     case 'lighten':
+    case 'toggleMode':
     case 'copy':
     case 'clear':
     case 'toggleEdit':

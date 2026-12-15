@@ -7,7 +7,8 @@
 // with `element.style` after it writes the markup, so the page
 // needs no inline `style` attribute (a strict content policy refuses those).
 //
-// Icons: path data of the Lucide icons dices, moon, sun, copy, check, eraser, rotate-ccw and x
+// Icons: path data of the Lucide icons dices, circle-minus, circle-plus, moon, sun, copy, check,
+// eraser, rotate-ccw and x
 // (https://lucide.dev, lucide-static 0.460.0), ISC License, Copyright (c) Lucide Contributors.
 import { FAVORITE_COUNT, MAX_NAME_LENGTH, parseHex, readableOn } from './colors'
 import { PALETTES, libraryColorOf, windowLibrary, type WindowLibraryColor } from './palettes'
@@ -73,7 +74,13 @@ export type Request =
   | { readonly name: 'tint.editFavorite'; readonly input: { slot: number; name: string; hex: string } }
   | { readonly name: 'tint.emptyFavorite'; readonly input: { slot: number } }
   | {
-      readonly name: 'tint.random' | 'tint.darken' | 'tint.lighten' | 'tint.clear' | 'tint.resetFavorites'
+      readonly name:
+        | 'tint.random'
+        | 'tint.darken'
+        | 'tint.lighten'
+        | 'tint.clear'
+        | 'tint.resetFavorites'
+        | 'tint.toggleMode'
       readonly input?: undefined
     }
 
@@ -87,6 +94,7 @@ export type Action =
         | 'random'
         | 'darken'
         | 'lighten'
+        | 'toggleMode'
         | 'copy'
         | 'clear'
         | 'toggleEdit'
@@ -250,6 +258,10 @@ function pressOff(state: ViewState, action: Action): Outcome {
 
 /** What a press does. A press on a disabled control changes nothing. */
 export function press(state: ViewState, action: Action): Outcome {
+  // The light and dark button (D35) works also with no workspace; it waits only for the state.
+  if (action.type === 'toggleMode') {
+    return state.tint ? { state, request: { name: 'tint.toggleMode' }, render: false } : keep(state)
+  }
   if (!interactive(state)) {
     return pressOff(state, action)
   }
@@ -415,6 +427,9 @@ const ICONS = {
   dices: svg(
     '<rect width="12" height="12" x="2" y="10" rx="2" ry="2"/><path d="m17.92 14 3.5-3.5a2.24 2.24 0 0 0 0-3l-5-4.92a2.24 2.24 0 0 0-3 0L10 6"/><path d="M6 18h.01"/><path d="M10 14h.01"/><path d="M15 6h.01"/><path d="M18 9h.01"/>'
   ),
+  // Darken and Lighten (D35): a darker or lighter step, never a moon or a sun, which read as the mode.
+  circleMinus: svg('<circle cx="12" cy="12" r="10"/><path d="M8 12h8"/>'),
+  circlePlus: svg('<circle cx="12" cy="12" r="10"/><path d="M8 12h8"/><path d="M12 8v8"/>'),
   moon: svg('<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>'),
   sun: svg(
     '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>'
@@ -451,10 +466,19 @@ function currentMarkup(state: ViewState): string {
   return `${line}<div class="current"${attr('data-swatch', tint.color)}><span class="big"${attr('data-ink', ink)}>${escapeHtml(name)}</span>${hex}</div>`
 }
 
-/** Part 3: Random and the 4 icon buttons, then the Copy message and the error line. */
+/** The label of the light and dark button: the mode it switches to (D35). */
+export function modeLabel(mode: Mode): string {
+  return mode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'
+}
+
+/**
+ * Part 3: Random, the 4 icon buttons and the light and dark button (D35), then the Copy message
+ * and the error line.
+ */
 function actionsMarkup(state: ViewState): string {
   const off = !interactive(state)
   const noColor = off || !colorOf(state)
+  const mode = state.tint?.mode ?? 'dark'
   const icon = (action: string, label: string, glyph: string, disabled: boolean): string =>
     `<button type="button" class="icon-button" data-action="${action}" data-key="${action}"${attr('aria-label', label)}${attr('title', label)}${disabledIf(disabled)}>${glyph}</button>`
   const note = state.note
@@ -465,10 +489,11 @@ function actionsMarkup(state: ViewState): string {
   return (
     '<div class="actions">' +
     `<button type="button" class="random" data-action="random" data-key="random" title="Random color"${disabledIf(off)}>${ICONS.dices}<span>Random</span></button>` +
-    icon('darken', 'Darken color', ICONS.moon, noColor) +
-    icon('lighten', 'Lighten color', ICONS.sun, noColor) +
+    icon('darken', 'Darken color', ICONS.circleMinus, noColor) +
+    icon('lighten', 'Lighten color', ICONS.circlePlus, noColor) +
     icon('copy', 'Copy hex', state.note?.copied ? ICONS.check : ICONS.copy, noColor) +
     icon('clear', 'Clear color', ICONS.eraser, noColor) +
+    icon('toggleMode', modeLabel(mode), mode === 'light' ? ICONS.moon : ICONS.sun, state.tint === null) +
     '</div>' +
     `<p class="note" aria-live="polite">${escapeHtml(note)}</p>` +
     `<p class="error" role="alert">${escapeHtml(state.error ?? '')}</p>`
@@ -669,6 +694,7 @@ section { min-width: 0; }
 .actions .random { flex: 1 1 auto; min-width: 0; gap: 6px; padding: 0 8px; font-weight: 500; overflow: hidden; }
 .random span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .actions .icon-button { width: 30px; flex: none; }
+.actions [data-action="toggleMode"] { margin-left: 6px; }
 .note, .error { font-size: 12px; }
 .note:empty, .error:empty, .invalid:empty { display: none; }
 .note { color: var(--orca-muted-foreground); margin-top: -4px !important; }
@@ -781,6 +807,15 @@ export function modeToSend(watch: ModeWatch, tint: TintState | null): Mode | nul
 /** The watch after the panel sent `tint.setMode` with `mode`. */
 export function modeSent(watch: ModeWatch, mode: Mode): ModeWatch {
   return { ...watch, sent: mode }
+}
+
+/**
+ * The watch after the panel sent `tint.toggleMode` (D35): it expects the other mode than the
+ * stored one until the worker answers, so the theme events of the toggle's own apply send no
+ * `tint.setMode`.
+ */
+export function modeToggled(watch: ModeWatch, tint: TintState | null): ModeWatch {
+  return tint ? modeSent(watch, tint.mode === 'light' ? 'dark' : 'light') : watch
 }
 
 /** The watch after the worker answered `tint.setMode` (or refused it). */

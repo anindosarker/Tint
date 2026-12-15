@@ -839,6 +839,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
     return request(setMode(mode))()
   })
+  // The panel's light and dark button (D35): the command's toggle, answering the state with the new mode.
+  orca.panels.handle('tint.toggleMode', request(toggleMode))
   orca.panels.handle('tint.random', request(onActive(random)))
   orca.panels.handle('tint.clear', request(onActive(clear)))
   orca.panels.handle('tint.darken', request(darken))
