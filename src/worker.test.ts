@@ -1526,6 +1526,23 @@ test('D34: host API 1.10, a settle read due during a paint is dropped, so the ne
   await finish(worker)
 })
 
+test('D34: host API 1.10, switches sent together apply only the newest workspace, once, in the stored mode', async () => {
+  const { host, mount } = setup({
+    colors: { 'ws-a': '#44419a', 'ws-b': '#2e7d32', 'ws-c': '#ff6600', 'ws-d': '#123456' },
+    initial: workspace('ws-a')
+  })
+  const { worker, after } = await mount()
+  await Promise.all(
+    ['ws-b', 'ws-c', 'ws-d', 'ws-b'].map((id) => worker.emit('workspace.changed', { context: workspace(id) }))
+  )
+  const applies = only<ApplyParams>(after(), 'appearance.apply')
+  assert.equal(applies.length, 1, 'one apply')
+  assert.equal(baseOf(applies[0]), 'dark', 'the stored mode')
+  assert.equal(applies[0].app, appearanceOf('#2e7d32', 'dark', null).app, 'the color of the newest workspace')
+  assert.equal(host.data().storage.mode, undefined)
+  await finish(worker)
+})
+
 test('D34: host API 1.11, a switch, tint.set, Random, Lighten and Darken still publish both themes with selectMode false', async () => {
   const seen: unknown[] = []
   const { host, mount } = setup({
