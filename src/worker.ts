@@ -63,6 +63,8 @@ const NO_WORKSPACE = 'Tint: no workspace is active.'
 const COLOR_TIP = 'Click to open the Tint panel.'
 const NO_COLOR_TIP = 'Tint: no color. Click to open the Tint panel.'
 const CHANGED = 'tint.changed'
+/** The start of the log line of each apply Orca takes (D34: one per workspace switch). */
+export const APPLY_LOG = 'Tint: applied the'
 
 
 type Colors = Record<string, string>
@@ -216,15 +218,22 @@ async function writeFavorites(orca: OrcaWorkerApi, favorites: readonly FavoriteS
 }
 
 /**
- * Applies colors to Orca's window, one change at a time, and skips an unchanged appearance. Each
- * paint publishes the theme of both modes (D27), the stored mode last: an Orca that takes
- * `selectMode` keeps the user's mode and shows the theme of that mode; an older Orca selects the
- * theme applied last, so its mode becomes the stored mode. A mode change with the same color
- * applies only the stored mode's theme, since the other one is already published.
+ * Applies colors to Orca's window, one change at a time, and skips an unchanged appearance.
+ *
+ * - An Orca that takes `selectMode` (host API 1.11): each paint publishes the theme of both modes
+ *   (D27) with `selectMode: false`, the stored mode last, so Orca keeps the user's mode and shows
+ *   the theme of that mode. A mode change with the same color applies only the stored mode's theme,
+ *   since the other one is already published.
+ * - An older Orca selects the theme of each apply, so publishing the other mode first flashes it
+ *   (D34). There each paint applies only the theme of the stored mode (D33 may correct the mode
+ *   first): one apply per workspace switch or color change. The other mode's theme is applied only
+ *   when the stored mode changes (the panel's `theme` event, the toggle, or the change D33 notices).
  */
 class Painter {
-  /** The texts applied last for each mode, or null before a full paint succeeded. */
+  /** The texts applied last for each mode, or null before a full paint succeeded (`selectMode`). */
   private lastApplied: Record<Mode, string> | null = null
+  /** The text applied last on an Orca without `selectMode` (D34), or null before one succeeded. */
+  private lastSingle: string | null = null
   /** The mode applied last (the stored mode of the last paint that succeeded). */
   private lastMode: Mode | null = null
   /** True while Tint sends `selectMode: false`; off for the session after Orca refuses it. */
@@ -243,6 +252,12 @@ class Painter {
    */
   private kept: string | null = null
   private settleTimer: ReturnType<typeof setTimeout> | undefined = undefined
+  /**
+   * Counts the applies `paintStored` starts. A settle read that waits in the paint queue keeps the
+   * revision only while no newer apply started, so it never keeps a revision from before Orca's
+   * answer to that apply (D33).
+   */
+  private settles = 0
 
   constructor(private readonly orca: OrcaWorkerApi) {
     this.apiUnknown = apiOf(orca) === null
@@ -320,6 +335,23 @@ class Painter {
         this.orca.log(`Tint: could not read the saved origins: ${errorText(error)}`)
       }
     }
+    if (this.selectMode && !(await this.paintBoth(color, origin, mode, select))) {
+      return
+    }
+    // Also after paintBoth, when Orca refused selectMode on its first apply.
+    if (!this.selectMode && !(await this.paintStored(appearanceOf(color, mode, origin), mode, select, revision))) {
+      return
+    }
+    await this.showStatus(color ? (colorNameOf(color, favorites) ?? color) : null)
+  }
+
+  /**
+   * Publishes the theme of both modes with `selectMode: false`, the stored mode last (D27); with
+   * both already published and the same mode, nothing. False when the window keeps its old colors.
+   * When Orca refuses `selectMode` on the first apply, nothing is applied without it here: the
+   * paint goes on with `paintStored`, so the other mode never flashes (D34).
+   */
+  private async paintBoth(color: string | null, origin: string | null, mode: Mode, select: boolean): Promise<boolean> {
     const other = otherMode(mode)
     const texts = { [mode]: textOf(appearanceOf(color, mode, origin)), [other]: textOf(appearanceOf(color, other, origin)) } as Record<
       Mode,
@@ -327,42 +359,73 @@ class Painter {
     >
     const last = this.lastApplied
     const published = last !== null && last.light === texts.light && last.dark === texts.dark
-    if (!published || this.lastMode !== mode || select) {
-      // The other mode first, the stored mode last; with both already published, the stored one only.
-      // Tint's own apply changes the revision; it is kept again once it settles.
-      this.kept = null
-      if (!published && !(await this.apply(appearanceOf(color, other, origin), false, revision))) {
-        // The window keeps its old colors, so the status bar keeps its old text.
-        return
-      }
-      const stored = appearanceOf(color, mode, origin)
-      const first = published ? revision : undefined
-      if (!(await this.apply(stored, select, first)) && !(await this.apply(stored, select))) {
-        if (!published) {
-          this.orca.log(`Tint: the window may be left in the ${other} theme.`)
-        }
-        this.lastApplied = null
-        this.lastMode = null
-        return
-      }
-      this.lastApplied = texts
-      this.lastMode = mode
-      this.settle()
+    if (published && this.lastMode === mode && !select) {
+      return true
     }
-    await this.showStatus(color ? (colorNameOf(color, favorites) ?? color) : null)
+    // The other mode first, the stored mode last; with both already published, the stored one only.
+    if (!published && !(await this.apply(appearanceOf(color, other, origin), other, false))) {
+      // The window keeps its old colors, so the status bar keeps its old text. A refused
+      // selectMode turned it off: the caller paints the stored mode only.
+      return !this.selectMode
+    }
+    const stored = appearanceOf(color, mode, origin)
+    if (!(await this.apply(stored, mode, select)) && !(await this.apply(stored, mode, select))) {
+      if (!published) {
+        this.orca.log(`Tint: the window may be left in the ${other} theme.`)
+      }
+      this.lastApplied = null
+      this.lastMode = null
+      return false
+    }
+    this.lastApplied = texts
+    this.lastMode = mode
+    this.settle()
+    return true
+  }
+
+  /**
+   * On an Orca without `selectMode`: applies only the theme of the stored mode, once (D34), at the
+   * revision read for D33 when there is one. Skips an unchanged appearance in the same mode. False
+   * when the window keeps its old colors.
+   */
+  private async paintStored(stored: Appearance, mode: Mode, select: boolean, revision?: string): Promise<boolean> {
+    const text = textOf(stored)
+    if (this.lastSingle === text && this.lastMode === mode && !select) {
+      return true
+    }
+    // Tint's own apply changes the revision; it is kept again once it settles. A settle read that
+    // is due or already queued belongs to the last apply, so it is dropped.
+    this.kept = null
+    this.settles += 1
+    clearTimeout(this.settleTimer)
+    this.lastApplied = null
+    if (!(await this.apply(stored, mode, select, revision)) && !(await this.apply(stored, mode, select))) {
+      this.lastSingle = null
+      this.lastMode = null
+      return false
+    }
+    this.lastSingle = text
+    this.lastMode = mode
+    this.settle()
+    return true
   }
 
   /**
    * After `REVISION_SETTLE_MS` with no other apply, keeps Orca's revision (D33). Runs in the paint
-   * queue, so it never reads in the middle of a paint.
+   * queue, so it never reads in the middle of a paint; a read queued behind a newer apply does
+   * nothing.
    */
   private settle(): void {
     clearTimeout(this.settleTimer)
     if (this.selectMode) {
       return
     }
+    const settles = this.settles
     this.settleTimer = setTimeout(() => {
       this.queue = this.queue.then(async () => {
+        if (settles !== this.settles) {
+          return
+        }
         try {
           this.kept = (await this.orca.host.call('appearance.read')).revision
         } catch {
@@ -377,10 +440,18 @@ class Painter {
    * start of the paint, used by the first try only). A `conflict` reads again and
    * applies once more. `select` sends no `selectMode`, so Orca selects the theme's mode. An
    * `invalid_params` answer about `selectMode` (its message names it, or the host API version was
-   * unknown) means this Orca does not know it: Tint applies again without it and does not send it
-   * again in this session.
+   * unknown) means this Orca does not know it: Tint does not send it again in this session and
+   * returns false, so the theme of a mode that is not the stored one never selects that mode (D34);
+   * a caller's next apply of the stored mode goes without it. Each apply that
+   * Orca takes writes one log line (mode, revision, selectMode), so the applies of a switch can be
+   * counted in `orca plugin logs`.
    */
-  private async apply(appearance: Appearance, select: boolean, revision?: string): Promise<boolean> {
+  private async apply(
+    appearance: Appearance,
+    mode: Mode,
+    select: boolean,
+    revision?: string
+  ): Promise<boolean> {
     for (let conflicts = 0, read = revision; ; read = undefined) {
       const selectMode = this.selectMode && !select
       try {
@@ -392,13 +463,16 @@ class Painter {
           ...(selectMode ? { selectMode: false } : {})
         }
         await this.orca.host.call('appearance.apply', params)
+        this.orca.log(
+          `${APPLY_LOG} ${mode} theme (revision ${expectedRevision.slice(0, 12)}, selectMode ${selectMode ? 'false' : 'not sent'}).`
+        )
         return true
       } catch (error) {
         const code = errorCode(error)
         if (code === 'invalid_params' && selectMode && (this.apiUnknown || errorText(error).includes('selectMode'))) {
           this.selectMode = false
-          this.orca.log('Tint: this Orca does not take selectMode, so its mode follows the theme Tint applies last.')
-          continue
+          this.orca.log('Tint: this Orca does not take selectMode, so Tint applies only the theme of its mode.')
+          return false
         }
         if (code === 'conflict' && conflicts === 0) {
           conflicts += 1
