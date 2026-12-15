@@ -25,7 +25,7 @@ import {
   randomLibraryColor
 } from './palettes'
 import type { TintState } from './protocol'
-import type { Appearance, Mode } from './theme'
+import { blendAppearance, type Appearance, type Mode } from './theme'
 
 const COLORS_KEY = 'colors'
 /**
@@ -65,6 +65,19 @@ const NO_COLOR_TIP = 'Tint: no color. Click to open the Tint panel.'
 const CHANGED = 'tint.changed'
 /** The start of the log line of each apply Orca takes (D34: one per workspace switch). */
 export const APPLY_LOG = 'Tint: applied the'
+/**
+ * The themes a workspace switch or a color change applies (D36): `FADE_STEPS - 1` in-between
+ * themes, frame tokens mixed in OKLCH from the old to the new value, then the exact new theme.
+ * 1 turns the fade off (one apply). The real Orca's read plus apply time decides the value.
+ */
+export const FADE_STEPS = 5
+/** About how long a fade takes, from its first apply to its last (D36). */
+export const FADE_MS = 300
+/**
+ * The start of the timing log line of each paint that applied something (D36):
+ * `Tint: paint <n> steps in <ms> ms (read+apply <ms> ms each)`, read with `orca plugin logs`.
+ */
+export const PAINT_LOG = 'Tint: paint'
 
 
 type Colors = Record<string, string>
@@ -123,6 +136,8 @@ function selectModeOf(orca: OrcaWorkerApi): boolean {
 
 /** The texts of an appearance, to compare two paints. */
 const textOf = (appearance: Appearance): string => `${appearance.app}\n${appearance.terminal}`
+
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 function errorCode(error: unknown): string | undefined {
   return typeof error === 'object' && error !== null && 'code' in error
@@ -258,8 +273,21 @@ class Painter {
    * answer to that apply (D33).
    */
   private settles = 0
+  /**
+   * The colored theme of the stored mode on screen now, that a fade starts from (D36), or null:
+   * before the first paint, after the base theme or a failed apply.
+   */
+  private fadeFrom: Appearance | null = null
+  /** The paints queued and not started yet; one waiting stops a fade (D36). */
+  private waiting = 0
+  /** The applies Orca took in the running paint and their read plus apply time, for the paint log. */
+  private timing = { applies: 0, ms: 0 }
 
-  constructor(private readonly orca: OrcaWorkerApi) {
+  /** `steps`: the themes of a fade, `FADE_STEPS` outside tests; 1 turns the fade off. */
+  constructor(
+    private readonly orca: OrcaWorkerApi,
+    private readonly steps: number
+  ) {
     this.apiUnknown = apiOf(orca) === null
     this.selectMode = selectModeOf(orca)
   }
@@ -278,9 +306,11 @@ class Painter {
    * switches to that mode on any version.
    */
   refresh(fallback: string | null, select = false): Promise<void> {
-    const run = this.queue.then(() =>
-      this.paintNow(this.current === undefined ? fallback : this.current, select)
-    )
+    this.waiting += 1
+    const run = this.queue.then(() => {
+      this.waiting -= 1
+      return this.paintNow(this.current === undefined ? fallback : this.current, select)
+    })
     this.queue = run.catch(() => undefined)
     return run
   }
@@ -335,12 +365,23 @@ class Painter {
         this.orca.log(`Tint: could not read the saved origins: ${errorText(error)}`)
       }
     }
-    if (this.selectMode && !(await this.paintBoth(color, origin, mode, select))) {
-      return
-    }
-    // Also after paintBoth, when Orca refused selectMode on its first apply.
-    if (!this.selectMode && !(await this.paintStored(appearanceOf(color, mode, origin), mode, select, revision))) {
-      return
+    this.timing = { applies: 0, ms: 0 }
+    const start = Date.now()
+    try {
+      if (this.selectMode && !(await this.paintBoth(color, origin, mode, select))) {
+        return
+      }
+      // Also after paintBoth, when Orca refused selectMode on its first apply.
+      if (!this.selectMode && !(await this.paintStored(appearanceOf(color, mode, origin), color !== null, mode, select, revision))) {
+        return
+      }
+    } finally {
+      const { applies, ms } = this.timing
+      if (applies > 0) {
+        this.orca.log(
+          `${PAINT_LOG} ${applies} steps in ${Date.now() - start} ms (read+apply ${Math.round(ms / applies)} ms each)`
+        )
+      }
     }
     await this.showStatus(color ? (colorNameOf(color, favorites) ?? color) : null)
   }
@@ -362,23 +403,36 @@ class Painter {
     if (published && this.lastMode === mode && !select) {
       return true
     }
+    const stored = appearanceOf(color, mode, origin)
+    // D36: the stored mode fades first (selectMode false), then the full paint as before.
+    const steps = this.fadeSteps(stored, color !== null, mode, select)
+    if (steps.length > 0 && this.waiting > 0) {
+      return false
+    }
+    if (!(await this.between(steps, mode))) {
+      if (last !== null && this.fadeFrom !== null) {
+        this.lastApplied = { ...last, [mode]: textOf(this.fadeFrom) }
+      }
+      return false
+    }
     // The other mode first, the stored mode last; with both already published, the stored one only.
     if (!published && !(await this.apply(appearanceOf(color, other, origin), other, false))) {
       // The window keeps its old colors, so the status bar keeps its old text. A refused
       // selectMode turned it off: the caller paints the stored mode only.
       return !this.selectMode
     }
-    const stored = appearanceOf(color, mode, origin)
     if (!(await this.apply(stored, mode, select)) && !(await this.apply(stored, mode, select))) {
       if (!published) {
         this.orca.log(`Tint: the window may be left in the ${other} theme.`)
       }
       this.lastApplied = null
       this.lastMode = null
+      this.fadeFrom = null
       return false
     }
     this.lastApplied = texts
     this.lastMode = mode
+    this.fadeFrom = color !== null ? stored : null
     this.settle()
     return true
   }
@@ -386,12 +440,25 @@ class Painter {
   /**
    * On an Orca without `selectMode`: applies only the theme of the stored mode, once (D34), at the
    * revision read for D33 when there is one. Skips an unchanged appearance in the same mode. False
-   * when the window keeps its old colors.
+   * when the window keeps its old colors. A fade (D36) applies its in-between themes first, each
+   * of the stored mode only; the D33 revision is used by the first apply and kept again only after
+   * the last one.
    */
-  private async paintStored(stored: Appearance, mode: Mode, select: boolean, revision?: string): Promise<boolean> {
+  private async paintStored(
+    stored: Appearance,
+    colored: boolean,
+    mode: Mode,
+    select: boolean,
+    revision?: string
+  ): Promise<boolean> {
     const text = textOf(stored)
     if (this.lastSingle === text && this.lastMode === mode && !select) {
       return true
+    }
+    const steps = this.fadeSteps(stored, colored, mode, select)
+    // A newer paint waits: it paints the newest workspace, so this fade does not start.
+    if (steps.length > 0 && this.waiting > 0) {
+      return false
     }
     // Tint's own apply changes the revision; it is kept again once it settles. A settle read that
     // is due or already queued belongs to the last apply, so it is dropped.
@@ -399,15 +466,57 @@ class Painter {
     this.settles += 1
     clearTimeout(this.settleTimer)
     this.lastApplied = null
-    if (!(await this.apply(stored, mode, select, revision)) && !(await this.apply(stored, mode, select))) {
+    if (!(await this.between(steps, mode, revision))) {
+      // Stopped by a newer paint: the window shows an in-between theme, which that paint fades from.
+      this.lastSingle = this.fadeFrom !== null ? textOf(this.fadeFrom) : null
+      this.lastMode = mode
+      this.settle()
+      return false
+    }
+    const first = steps.length === 0 ? revision : undefined
+    if (!(await this.apply(stored, mode, select, first)) && !(await this.apply(stored, mode, select))) {
       this.lastSingle = null
       this.lastMode = null
+      this.fadeFrom = null
       return false
     }
     this.lastSingle = text
     this.lastMode = mode
+    this.fadeFrom = colored ? stored : null
     this.settle()
     return true
+  }
+
+  /**
+   * The in-between themes of a fade to `to` (D36), or none: no fade for the base theme (`colored`
+   * false, or the base theme on screen), the first paint, a mode change or the toggle (`select`).
+   */
+  private fadeSteps(to: Appearance, colored: boolean, mode: Mode, select: boolean): Appearance[] {
+    const from = this.fadeFrom
+    if (this.steps <= 1 || !colored || from === null || select || this.lastMode !== mode || from.app === to.app) {
+      return []
+    }
+    return Array.from({ length: this.steps - 1 }, (_, index) => blendAppearance(from, to, (index + 1) / this.steps))
+  }
+
+  /**
+   * Applies the in-between themes of a fade in `mode`, each about `FADE_MS / (steps - 1)`
+   * after the one before, the first at `revision` when given. False when a newer paint is waiting:
+   * the fade stops there and that paint ends on its exact theme.
+   */
+  private async between(steps: readonly Appearance[], mode: Mode, revision?: string): Promise<boolean> {
+    const gap = FADE_MS / Math.max(1, this.steps - 1)
+    for (const [index, step] of steps.entries()) {
+      if (this.waiting > 0) {
+        return false
+      }
+      const start = Date.now()
+      if (await this.apply(step, mode, false, index === 0 ? revision : undefined)) {
+        this.fadeFrom = step
+      }
+      await pause(Math.max(0, gap - (Date.now() - start)))
+    }
+    return steps.length === 0 || this.waiting === 0
   }
 
   /**
@@ -454,6 +563,7 @@ class Painter {
   ): Promise<boolean> {
     for (let conflicts = 0, read = revision; ; read = undefined) {
       const selectMode = this.selectMode && !select
+      const start = Date.now()
       try {
         const expectedRevision = read ?? (await this.orca.host.call('appearance.read')).revision
         const params: ApplyParams = {
@@ -463,6 +573,8 @@ class Painter {
           ...(selectMode ? { selectMode: false } : {})
         }
         await this.orca.host.call('appearance.apply', params)
+        this.timing.applies += 1
+        this.timing.ms += Date.now() - start
         this.orca.log(
           `${APPLY_LOG} ${mode} theme (revision ${expectedRevision.slice(0, 12)}, selectMode ${selectMode ? 'false' : 'not sent'}).`
         )
@@ -596,7 +708,12 @@ const same = (line: string): Result => ({ line, changed: false })
 type Active = { readonly id: string; readonly name: string }
 
 export default function activate(orca: OrcaWorkerApi): void {
-  const painter = new Painter(orca)
+  start(orca, FADE_STEPS)
+}
+
+/** Starts the worker with `fadeSteps` themes per fade (D36); tests pass 1 to turn the fade off. */
+export function start(orca: OrcaWorkerApi, fadeSteps: number): void {
+  const painter = new Painter(orca, fadeSteps)
 
   /** The text of the state posted last, so a repeated event posts nothing. */
   let lastPosted: string | null = null

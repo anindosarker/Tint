@@ -13,6 +13,7 @@ The idea comes from the Peacock extension for VS Code.
 - It saves one color for each workspace. The color stays after Orca starts again.
 - When you switch to a workspace, Tint colors the top bar (tab bar), the dividers at the window edge and the card of the active workspace in the sidebar. The active tab gets the same dark shade of the color as the left sidebar, with white text and a line in a light shade of the color, so it stands out from the brighter other tabs and stays in the color family; a very pale custom color keeps a lightly mixed active tab, because Orca needs dark text on it. The left sidebar, the left top row, the status bar and the gutter around the center pane get a dark shade of the color. The status bar shows the color name (the favorite, preset or library name, else the hex value), for example `● Indigo`. A workspace with no color shows `● Tint`. Click the item to open the right sidebar, and click it again to close it.
 - A workspace with no color shows the plain Tint base theme: Orca dark, or Orca light in light mode.
+- A workspace switch or a color change fades the window from the old color to the new one in a few quick steps (about 300 ms). A switch made during a fade ends on the new workspace's color. The base theme, a light and dark switch and the first color after Orca starts change at once.
 - Tint follows Orca's light or dark mode, see [Light mode](#light-mode).
 
 ## Favorites

@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { PRESETS, contrast, lightFrameColor, mix, toOklch } from './colors'
+import { PRESETS, contrast, lightFrameColor, mix, mixOklch, toOklch } from './colors'
 import {
   ACTIVE_TAB_MIN_FILL_CONTRAST,
   LIGHT_ACTIVE_BORDER_MIX,
@@ -7,6 +7,7 @@ import {
   LIGHT_LINE_MIX,
   LIGHT_MIN_INDICATOR_CONTRAST,
   LIGHT_SURFACE_MIX,
+  blendAppearance,
   buildAppearance
 } from './theme'
 
@@ -443,4 +444,29 @@ test('light: every checked pair at 4.5, the active tab lighter than the inactive
     assert.ok(contrast(tokens['--worktree-sidebar-ring'], tokens['--worktree-sidebar']) >= 2, `${color} ring`)
     assert.ok(contrast(tokens['--worktree-sidebar-active'], tokens['--worktree-sidebar']) > 1.1, `${color} active card shows`)
   }
+})
+
+test('blendAppearance mixes each changed token in OKLCH, keeps the rest and is exact at 1 (D36)', () => {
+  for (const mode of ['dark', 'light'] as const) {
+    const from = buildAppearance('#44419a', mode)
+    const to = buildAppearance('#ff6600', mode)
+    assert.equal(blendAppearance(from, to, 1), to)
+    const half = blendAppearance(from, to, 0.5)
+    assert.equal(half.terminal, to.terminal)
+    const parse = (app: string) => JSON.parse(app) as { schemaVersion: number; base: string; tokens: Record<string, string> }
+    const [a, b, mid] = [from, to, half].map((appearance) => parse(appearance.app))
+    assert.equal(mid.base, mode)
+    assert.deepEqual(Object.keys(mid.tokens), Object.keys(b.tokens))
+    let changed = 0
+    for (const [name, value] of Object.entries(b.tokens)) {
+      assert.equal(mid.tokens[name], mixOklch(a.tokens[name], value, 0.5), `${mode} ${name}`)
+      assert.match(mid.tokens[name], /^#[0-9a-f]{6}$/)
+      changed += a.tokens[name] === value ? 0 : 1
+    }
+    assert.ok(changed > 3, `${mode}: the frame tokens change`)
+  }
+  // Two modes never blend: the new theme at once.
+  const dark = buildAppearance('#44419a', 'dark')
+  const light = buildAppearance('#ff6600', 'light')
+  assert.equal(blendAppearance(dark, light, 0.5), light)
 })

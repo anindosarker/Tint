@@ -2,7 +2,7 @@
 // dark or a light mode (D26). Each base theme copies Orca's default theme of its mode; Orca's
 // alpha colors are flattened over their surface, because every value must be one fixed
 // `#rrggbb` color.
-import { contrast, frameColor, lightFrameColor, mix, readableOn, shade } from './colors'
+import { contrast, frameColor, lightFrameColor, mix, mixOklch, parseHex, readableOn, shade } from './colors'
 
 export interface Appearance {
   /** JSON text of an app theme: { schemaVersion: 1, base: 'dark' | 'light', tokens } */
@@ -403,4 +403,32 @@ export function buildAppearance(color: string | null, mode: Mode = 'dark', light
     app: JSON.stringify({ schemaVersion: 1, base: 'dark', tokens }),
     terminal: TERMINAL_TEXT
   }
+}
+
+type AppTheme = { schemaVersion: number; base: string; tokens: Record<string, string> }
+
+/**
+ * An in-between theme of a fade (D36): each app token of `to` moved `ratio` (0 to 1) of the way
+ * from its value in `from`, mixed in OKLCH; a token only one side has or that is not a hex color
+ * takes the value of `to`, and the terminal theme is `to`'s. At 1 or above, or when the two
+ * themes are not of the same mode, it is `to` exactly.
+ */
+export function blendAppearance(from: Appearance, to: Appearance, ratio: number): Appearance {
+  if (ratio >= 1 || from.app === to.app) {
+    return to
+  }
+  const old = JSON.parse(from.app) as AppTheme
+  const next = JSON.parse(to.app) as AppTheme
+  if (old.base !== next.base) {
+    return to
+  }
+  const tokens: Record<string, string> = {}
+  for (const [name, value] of Object.entries(next.tokens)) {
+    const start = old.tokens[name]
+    tokens[name] =
+      typeof start === 'string' && parseHex(start) === start && parseHex(value) === value
+        ? mixOklch(start, value, ratio)
+        : value
+  }
+  return { app: JSON.stringify({ ...next, tokens }), terminal: to.terminal }
 }
