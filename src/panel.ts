@@ -9,11 +9,13 @@ import {
   NOTE_MS,
   THEME_SETTLE_MS,
   answered,
+  centerOf,
   clearNote,
   copied,
   customPickerValue,
   failed,
   formPickerValue,
+  keptElements,
   markup,
   modeAnswered,
   modeSent,
@@ -22,14 +24,21 @@ import {
   navTarget,
   press,
   rebuilt,
+  revealRadius,
+  revealed,
+  renderPlan,
+  revealsFrom,
   schemeOf,
   themeSeen,
   withReadout,
   withTint,
   type Action,
+  type Keyed,
   type ModeWatch,
   type NavGroup,
+  type Origin,
   type Outcome,
+  type Shown,
   type ViewState
 } from './panel-view'
 import type { TintState } from './protocol'
@@ -39,6 +48,14 @@ let noteTimer: ReturnType<typeof setTimeout> | undefined
 /** What the panel knows of Orca's light or dark mode (D27); the page class gives the first one. */
 let watch: ModeWatch = themeSeen(MODE_WATCH, schemeOf(document.documentElement.classList))
 let settleTimer: ReturnType<typeof setTimeout> | undefined
+/** The markup on the page and the worker state it shows: a render that changes nothing does nothing (D37). */
+let shown: Shown = { markup: '', tint: null }
+/** The center of the pressed button whose request may bring a new color or mode, until it is answered. */
+let pressedAt: Origin | null = null
+/** The markup each button was written with, to keep an unchanged button on the next render. */
+const written = new WeakMap<HTMLElement, string>()
+
+const reduceMotion = (): boolean => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
 
 const style = document.createElement('style')
 style.textContent = CSS
@@ -75,12 +92,21 @@ function makeTabStop(element: HTMLElement): void {
   element.tabIndex = 0
 }
 
+/** The buttons on the page with their `data-key` and the markup they were written with. */
+function keyedButtons(): Keyed<HTMLElement>[] {
+  return Array.from(root.querySelectorAll<HTMLElement>('button[data-key]'), (element) => ({
+    key: element.dataset.key ?? '',
+    html: written.get(element) ?? '',
+    element
+  }))
+}
+
 /**
  * Writes the markup again and keeps the focus, the caret and the scroll position. When the focused
  * control is gone (a closed form, the Reset question, a `×` of an emptied slot), the focus goes to
- * its `data-fallback` control.
+ * its `data-fallback` control. A button whose markup did not change stays the same element (D37).
  */
-function render(): void {
+function draw(html: string, turned: boolean): void {
   const scroller = document.scrollingElement ?? document.documentElement
   const top = scroller.scrollTop
   const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -89,10 +115,25 @@ function render(): void {
   const fallback = inside ? active.dataset.fallback : undefined
   const caret =
     active instanceof HTMLInputElement && active.type === 'text' ? [active.selectionStart, active.selectionEnd] : null
-  // A new custom picker: what the old one's color panel sends later is not the person's pick (task 28).
-  view = rebuilt(view)
-  root.innerHTML = markup(view)
+  const old = keyedButtons()
+  root.innerHTML = html
+  const fresh = keyedButtons().map((item) => {
+    const source = item.element.outerHTML
+    written.set(item.element, source)
+    return { ...item, html: source }
+  })
+  for (const [element, before] of keptElements(old, fresh)) {
+    // The roving Tab stop of the new markup wins over the one the arrow keys left on the old button.
+    if (element.hasAttribute('tabindex')) {
+      before.tabIndex = element.tabIndex
+    }
+    element.replaceWith(before)
+  }
   paintColors()
+  if (turned) {
+    // The sun turns into the moon, or back (D37); only for a new mode, never on a render that keeps it.
+    byKey('toggleMode')?.classList.add('turn')
+  }
   const same = key ? byKey(key) : null
   const next = same ?? (fallback ? byKey(fallback) : null)
   if (next) {
@@ -104,6 +145,50 @@ function render(): void {
   }
   scroller.scrollTop = top
 }
+
+/**
+ * Shows the panel state. A render that changes nothing on the page does nothing. A new color or
+ * mode grows as a circle from the pressed button, or from the top center for a change the panel did
+ * not click (D37); with no `startViewTransition` or with reduced motion it shows at once.
+ */
+function render(): void {
+  // A new custom picker: what the old one's color panel sends later is not the person's pick (task 28).
+  view = rebuilt(view)
+  const next: Shown = { markup: markup(view), tint: view.tint }
+  const width = window.innerWidth
+  const plan = renderPlan(shown, next, pressedAt, width)
+  if (!plan.draw) {
+    syncFields(null)
+    return
+  }
+  shown = next
+  const update = (): void => draw(next.markup, plan.turned)
+  if (plan.origin) {
+    revealed(document, update, plan.origin, revealRadius(plan.origin, width, window.innerHeight), reduceMotion())
+  } else {
+    update()
+  }
+}
+
+/** Starts the press reaction of `element` again, and the dice turn of Random (D37). */
+function pressed(element: HTMLElement): void {
+  const names = element.dataset.action === 'random' ? ['pop', 'spin'] : ['pop']
+  element.classList.remove(...names)
+  void element.offsetWidth
+  element.classList.add(...names)
+}
+
+/** The class that starts each animation of a button (D37). */
+const ANIMATION_CLASS: Readonly<Record<string, string>> = { 'tint-press': 'pop', 'tint-dice': 'spin', 'tint-turn': 'turn' }
+
+root.addEventListener('animationend', (event) => {
+  const name = ANIMATION_CLASS[event.animationName]
+  const button = event.target instanceof Element ? event.target.closest('button') : null
+  if (name && button) {
+    // A button kept by the next render is put back in the page; without its class it does not move again.
+    button.classList.remove(name)
+  }
+})
 
 /** Removes the invalid mark of `key` in place when the state has none. */
 function unmark(key: string, line: string, invalid: boolean): void {
@@ -175,7 +260,7 @@ async function copy(hex: string): Promise<void> {
   showNote(ok, hex)
 }
 
-async function send(outcome: Outcome): Promise<void> {
+async function send(outcome: Outcome, at: Origin | null): Promise<void> {
   const request = outcome.request
   if (!request) {
     return
@@ -197,11 +282,21 @@ async function send(outcome: Outcome): Promise<void> {
     }
   }
   render()
+  if (at && pressedAt === at) {
+    pressedAt = null
+  }
 }
 
-/** Runs `action`; `source` is the field the person types in, which keeps its own value. */
-function run(action: Action, source: EventTarget | null = null): void {
+/**
+ * Runs `action`; `source` is the field the person types in, which keeps its own value, and `from`
+ * the control pressed, where a new color or mode starts its circle (D37).
+ */
+function run(action: Action, source: EventTarget | null = null, from: EventTarget | null = source): void {
   const outcome = press(view, action)
+  const at = revealsFrom(outcome.request) && from instanceof Element ? centerOf(from.getBoundingClientRect()) : null
+  if (at) {
+    pressedAt = at
+  }
   view = outcome.state
   if (outcome.render) {
     render()
@@ -211,7 +306,7 @@ function run(action: Action, source: EventTarget | null = null): void {
   if (outcome.copy) {
     void copy(outcome.copy)
   }
-  void send(outcome)
+  void send(outcome, at)
 }
 
 /** The action of a button with `data-action`. */
@@ -260,7 +355,8 @@ root.addEventListener('click', (event) => {
   }
   const action = actionOf(target)
   if (action) {
-    run(action)
+    pressed(target)
+    run(action, null, target)
   }
 })
 
@@ -325,7 +421,7 @@ root.addEventListener('keydown', (event) => {
   }
   if (event.key === 'Enter' && target instanceof HTMLInputElement && target.type === 'text') {
     event.preventDefault()
-    run({ type: target.dataset.field === 'custom' ? 'apply' : 'save' })
+    run({ type: target.dataset.field === 'custom' ? 'apply' : 'save' }, null, target)
     return
   }
 })

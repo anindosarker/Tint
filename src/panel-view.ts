@@ -21,6 +21,17 @@ export const DEFAULT_PICK = '#44419a'
 export const NOTE_MS = 2000
 export const INVALID_HEX = 'Not a hex color. Use #rgb or #rrggbb.'
 
+// Motion (D37), in milliseconds: the press reaction, Random's dice turn, the sun and moon turn and
+// the circle mask of a new color or mode.
+/** The press reaction of a button. */
+export const PRESS_MS = 120
+/** The one turn of Random's dice. */
+export const DICE_MS = 420
+/** The sun turning into the moon, or back. */
+export const TURN_MS = 250
+/** The circle mask of a new color or mode. */
+export const REVEAL_MS = 400
+
 /** The open form of Edit mode. */
 export interface FavoriteForm {
   readonly slot: number
@@ -757,7 +768,159 @@ section { min-width: 0; }
   .actions .random .icon { display: none; }
   .lib-row { flex-direction: column; align-items: flex-start; gap: 4px; }
 }
+
+/* Motion (D37): only with no-preference; under prefers-reduced-motion: reduce nothing animates. */
+@keyframes tint-press { 0%, 100% { transform: scale(1); } 45% { transform: scale(0.92); } }
+@keyframes tint-dice { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes tint-turn { from { transform: rotate(-90deg) scale(0.4); opacity: 0; } to { transform: rotate(0deg) scale(1); opacity: 1; } }
+@keyframes tint-reveal {
+  from { clip-path: circle(0px at var(--tint-x, 50%) var(--tint-y, 0px)); }
+  to { clip-path: circle(var(--tint-r, 150vmax) at var(--tint-x, 50%) var(--tint-y, 0px)); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  button.pop { animation: tint-press ${PRESS_MS}ms ease-out; }
+  .random.spin .icon { animation: tint-dice ${DICE_MS}ms cubic-bezier(0.3, 0.7, 0.4, 1); }
+  .icon-button.turn .icon { animation: tint-turn ${TURN_MS}ms ease-out; }
+  ::view-transition-old(root) { animation: none; mix-blend-mode: normal; }
+  ::view-transition-new(root) { animation: tint-reveal ${REVEAL_MS}ms ease-in-out; mix-blend-mode: normal; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
 `
+
+// ---------------------------------------------------------------------------------------------
+// Motion (D37, module 1.6.29): a press reaction, the dice turn, the sun and moon turn and a circle
+// mask that grows the new color or mode from the clicked button (`document.startViewTransition`).
+
+/** A point in the panel, in CSS pixels of the viewport. */
+export interface Origin {
+  readonly x: number
+  readonly y: number
+}
+
+/** The center of a clicked button's box. */
+export function centerOf(box: { readonly left: number; readonly top: number; readonly width: number; readonly height: number }): Origin {
+  return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
+}
+
+/** The origin for a change the panel did not click (a worker push, a theme event): the top center. */
+export function topCenter(width: number): Origin {
+  return { x: width / 2, y: 0 }
+}
+
+/** The radius that covers the whole `width` x `height` panel from `origin`. */
+export function revealRadius(origin: Origin, width: number, height: number): number {
+  return Math.ceil(Math.hypot(Math.max(origin.x, width - origin.x), Math.max(origin.y, height - origin.y)))
+}
+
+/**
+ * True when the worker state shows a new color or mode (or another workspace) since the one on the
+ * page, so the render gets the circle mask. The first state (after Loading) and an equal one do not.
+ */
+export function tintChanged(shown: TintState | null, next: TintState | null): boolean {
+  if (!shown || !next) {
+    return false
+  }
+  return shown.color !== next.color || shown.mode !== next.mode || shown.workspaceId !== next.workspaceId
+}
+
+/** True when the light and dark button's icon turns: the stored mode changed since the page showed it. */
+export function modeTurned(shown: TintState | null, next: TintState | null): boolean {
+  return shown !== null && next !== null && shown.mode !== next.mode
+}
+
+/** What the page shows: the markup it wrote and the worker state of that markup. */
+export interface Shown {
+  readonly markup: string
+  readonly tint: TintState | null
+}
+
+/** What a render does: nothing, write the markup at once, or grow it as a circle from `origin`. */
+export interface RenderPlan {
+  readonly draw: boolean
+  /** The circle's center for a new color or mode, else null (no animation). */
+  readonly origin: Origin | null
+  /** True when the light and dark button's icon turns. */
+  readonly turned: boolean
+}
+
+/**
+ * The plan for showing `next` on a page that shows `page`: a render that changes nothing does
+ * nothing; a new color or mode grows from the pressed button (`pressedAt`), or from the top center
+ * of a panel `width` wide for a change the panel did not click (a worker push, a theme event).
+ */
+export function renderPlan(page: Shown, next: Shown, pressedAt: Origin | null, width: number): RenderPlan {
+  if (next.markup === page.markup) {
+    return { draw: false, origin: null, turned: false }
+  }
+  const origin = tintChanged(page.tint, next.tint) ? (pressedAt ?? topCenter(width)) : null
+  return { draw: true, origin, turned: modeTurned(page.tint, next.tint) }
+}
+
+/** The requests that may bring a new color or mode, so their press remembers the button's center. */
+export function revealsFrom(request: Request | undefined): boolean {
+  switch (request?.name) {
+    case 'tint.set':
+    case 'tint.random':
+    case 'tint.darken':
+    case 'tint.lighten':
+    case 'tint.clear':
+    case 'tint.toggleMode':
+      return true
+    default:
+      return false
+  }
+}
+
+/** What src/panel.ts needs of `document` for a view transition (a stub in the tests). */
+export interface TransitionDocument {
+  startViewTransition?(update: () => void): unknown
+  readonly documentElement: { readonly style: { setProperty(name: string, value: string): void } }
+}
+
+/**
+ * Runs `update` inside `document.startViewTransition`, the new state growing as a circle from
+ * `origin` to `radius`; with no `startViewTransition` or with reduced motion it runs `update` at
+ * once. True when a transition started.
+ */
+export function revealed(doc: TransitionDocument, update: () => void, origin: Origin, radius: number, reduce: boolean): boolean {
+  if (reduce || typeof doc.startViewTransition !== 'function') {
+    update()
+    return false
+  }
+  const style = doc.documentElement.style
+  style.setProperty('--tint-x', `${Math.round(origin.x)}px`)
+  style.setProperty('--tint-y', `${Math.round(origin.y)}px`)
+  style.setProperty('--tint-r', `${radius}px`)
+  doc.startViewTransition(update)
+  return true
+}
+
+/** One button on the page: its `data-key`, the markup it was written with and the element. */
+export interface Keyed<T> {
+  readonly key: string
+  readonly html: string
+  readonly element: T
+}
+
+/**
+ * The buttons of a new markup to swap back for the old element of the same `data-key` and the same
+ * markup, as `[new, old]` pairs: a render that changes nothing on a button keeps it, so its
+ * animation (the light and dark button's turn, a press) does not start again.
+ */
+export function keptElements<T>(old: readonly Keyed<T>[], fresh: readonly Keyed<T>[]): [T, T][] {
+  const byKey = new Map(old.map((item) => [item.key, item]))
+  const pairs: [T, T][] = []
+  for (const item of fresh) {
+    const before = byKey.get(item.key)
+    if (before && before.html === item.html) {
+      pairs.push([item.element, before.element])
+    }
+  }
+  return pairs
+}
 
 // ---------------------------------------------------------------------------------------------
 // Mode (D27)
