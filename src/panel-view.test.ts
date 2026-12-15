@@ -9,9 +9,11 @@ import {
   MODE_WATCH,
   THEME_SETTLE_MS,
   answered,
+  centerOf,
   customPickerValue,
   escapeHtml,
   failed,
+  keptElements,
   markup,
   modeAnswered,
   modeSent,
@@ -20,10 +22,18 @@ import {
   navTarget,
   press,
   rebuilt,
+  renderPlan,
+  revealRadius,
+  revealed,
+  revealsFrom,
   schemeOf,
   themeSeen,
+  tintChanged,
+  topCenter,
   withTint,
   type Action,
+  type Origin,
+  type TransitionDocument,
   type ViewState
 } from './panel-view'
 import type { TintState } from './protocol'
@@ -713,4 +723,171 @@ test('D35: while tint.toggleMode is out, the theme events of its apply send no t
   assert.equal(modeToSend(watch, { ...OCEAN, mode: 'light' }), null)
   // Before the state arrived, a toggle changes nothing in the watch.
   assert.deepEqual(modeToggled(MODE_WATCH, null), MODE_WATCH)
+})
+
+// D37: animated panel buttons (module 1.6.29).
+
+/** A `document` stub: records the CSS variables, and the update when it has startViewTransition. */
+function stubDocument(withTransition: boolean) {
+  const vars = new Map<string, string>()
+  const calls: (() => void)[] = []
+  const doc: TransitionDocument = {
+    documentElement: { style: { setProperty: (name: string, value: string) => void vars.set(name, value) } },
+    ...(withTransition ? { startViewTransition: (update: () => void) => void calls.push(update) } : {})
+  }
+  return { doc, vars, calls }
+}
+
+/** What the page does for `pressedAt` and a render from `before` to `after`, as src/panel.ts runs it. */
+function showOn(withTransition: boolean, before: ViewState, after: ViewState, pressedAt: Origin | null, reduce = false) {
+  const stub = stubDocument(withTransition)
+  let drawn = 0
+  const plan = renderPlan({ markup: markup(before), tint: before.tint }, { markup: markup(after), tint: after.tint }, pressedAt, 330)
+  let started = false
+  if (plan.draw) {
+    const update = () => void drawn++
+    if (plan.origin) {
+      started = revealed(stub.doc, update, plan.origin, revealRadius(plan.origin, 330, 800), reduce)
+    } else {
+      update()
+    }
+  }
+  return { ...stub, plan, started, drawn: () => drawn }
+}
+
+const BUTTON_BOX = { left: 100, top: 90, width: 30, height: 30 }
+
+test('D37: a swatch, a favorite, Random, Darken, Lighten, Clear, Apply or the toggle grows the new state from the button center', () => {
+  const state = view(OCEAN)
+  const library = windowLibrary().findIndex((entry) => entry.applied !== OCEAN.color)
+  const actions: Action[] = [
+    { type: 'library', index: library },
+    { type: 'tile', slot: 2 },
+    { type: 'random' },
+    { type: 'darken' },
+    { type: 'lighten' },
+    { type: 'clear' },
+    { type: 'toggleMode' }
+  ]
+  const center = centerOf(BUTTON_BOX)
+  assert.deepEqual(center, { x: 115, y: 105 })
+  for (const action of actions) {
+    const outcome = press(state, action)
+    assert.ok(revealsFrom(outcome.request), `${action.type} remembers the button`)
+    // The worker's new color or mode: inside startViewTransition, the circle from the button.
+    const after = answered(outcome.state, action.type === 'toggleMode' ? { ...OCEAN, mode: 'light' } : { ...OCEAN, color: '#8a2be2', colorName: null })
+    const shown = showOn(true, state, after, center)
+    assert.deepEqual(shown.plan.origin, center, action.type)
+    assert.ok(shown.started, `${action.type} starts a view transition`)
+    assert.equal(shown.calls.length, 1)
+    assert.equal(shown.drawn(), 0, 'the render waits for the transition')
+    shown.calls[0]()
+    assert.equal(shown.drawn(), 1, 'the transition runs the render')
+    assert.equal(shown.vars.get('--tint-x'), '115px')
+    assert.equal(shown.vars.get('--tint-y'), '105px')
+    assert.equal(shown.vars.get('--tint-r'), `${revealRadius(center, 330, 800)}px`)
+  }
+  // The hex field's Apply sends tint.set too.
+  assert.ok(revealsFrom(press(view(OCEAN, { custom: '#8a2be2' }), { type: 'apply' }).request))
+  // The circle covers the panel from its farthest corner.
+  assert.equal(revealRadius({ x: 115, y: 105 }, 330, 800), Math.ceil(Math.hypot(215, 695)))
+  // Copy, Edit and Reset favorites bring no new color: no circle from them.
+  for (const action of [{ type: 'copy' }, { type: 'toggleEdit' }, { type: 'resetAsk' }] as Action[]) {
+    assert.ok(!revealsFrom(press(state, action).request), action.type)
+  }
+})
+
+test('D37: a worker push or a theme event grows the new state from the top center', () => {
+  assert.deepEqual(topCenter(330), { x: 165, y: 0 })
+  const before = view(OCEAN)
+  for (const tint of [{ ...OCEAN, color: '#8a2be2', colorName: null }, { ...OCEAN, mode: 'light' as const }, { ...OCEAN, workspaceId: 'ws-b', workspaceName: 'other' }]) {
+    const shown = showOn(true, before, withTint(before, tint), null)
+    assert.deepEqual(shown.plan.origin, { x: 165, y: 0 })
+    assert.ok(shown.started)
+    assert.equal(shown.vars.get('--tint-x'), '165px')
+    assert.equal(shown.vars.get('--tint-y'), '0px')
+  }
+})
+
+test('D37: with no startViewTransition, or with reduced motion, the render runs at once', () => {
+  const before = view(OCEAN)
+  const after = withTint(before, { ...OCEAN, color: '#8a2be2', colorName: null })
+  const none = showOn(false, before, after, centerOf(BUTTON_BOX))
+  assert.ok(!none.started)
+  assert.equal(none.drawn(), 1, 'drawn at once')
+  assert.equal(none.vars.size, 0)
+  const reduced = showOn(true, before, after, centerOf(BUTTON_BOX), true)
+  assert.ok(!reduced.started)
+  assert.equal(reduced.calls.length, 0, 'no view transition under reduce')
+  assert.equal(reduced.drawn(), 1)
+})
+
+test('D37: a render that changes nothing starts no animation; a change that is not a color or mode draws at once', () => {
+  const state = view(OCEAN)
+  // The same worker state again (a push after the answer): nothing to draw.
+  const same = showOn(true, state, withTint(state, { ...OCEAN }), null)
+  assert.deepEqual(same.plan, { draw: false, origin: null, turned: false })
+  assert.equal(same.drawn(), 0)
+  assert.equal(same.calls.length, 0)
+  // Edit mode, a Copy message, an error line: drawn with no circle.
+  for (const after of [view(OCEAN, { editing: true }), view(OCEAN, { note: { copied: true, hex: '#1a6e9c' } }), failed(state, 'boom')]) {
+    const shown = showOn(true, state, after, centerOf(BUTTON_BOX))
+    assert.ok(shown.plan.draw)
+    assert.equal(shown.plan.origin, null)
+    assert.ok(!shown.started)
+    assert.equal(shown.drawn(), 1)
+  }
+  // The first state after Loading shows at once.
+  assert.ok(!tintChanged(null, OCEAN))
+  assert.equal(showOn(true, INITIAL, view(OCEAN), null).plan.origin, null)
+  // A favorite saved, a new name or new favorites: no new color or mode.
+  assert.ok(!tintChanged(OCEAN, { ...OCEAN, favorites: [...DEFAULT_FAVORITES].reverse() }))
+})
+
+test('D37: a render with the same mode keeps the light and dark button, so its turn does not start again', () => {
+  const dark = markup(view(OCEAN))
+  const darkOther = markup(view({ ...OCEAN, color: '#8a2be2', colorName: null }))
+  const light = markup(view({ ...OCEAN, mode: 'light' }))
+  // The same mode: the same button markup; a new mode: another one.
+  assert.equal(buttonOf(dark, 'toggleMode'), buttonOf(darkOther, 'toggleMode'))
+  assert.notEqual(buttonOf(dark, 'toggleMode'), buttonOf(light, 'toggleMode'))
+  const keyed = (html: string, tag: string) =>
+    buttons(html).map((button) => {
+      const key = /data-key="([^"]*)"/.exec(button)?.[1] ?? ''
+      return { key, html: key === 'toggleMode' ? buttonOf(html, key) : button, element: `${tag}:${key}` }
+    })
+  const kept = new Map(keptElements(keyed(dark, 'old'), keyed(darkOther, 'new')))
+  assert.equal(kept.get('new:toggleMode'), 'old:toggleMode', 'the same mode keeps the element')
+  assert.equal(kept.get('new:random'), 'old:random')
+  assert.ok(!kept.has('new:lib-0') || buttonOf(dark, 'lib-0') === buttonOf(darkOther, 'lib-0'))
+  const turned = new Map(keptElements(keyed(dark, 'old'), keyed(light, 'new')))
+  assert.ok(!turned.has('new:toggleMode'), 'a new mode gets a new button')
+  // The icon turns only for a new mode.
+  const before = view(OCEAN)
+  assert.ok(showOn(true, before, withTint(before, { ...OCEAN, mode: 'light' }), null).plan.turned)
+  assert.ok(!showOn(true, before, withTint(before, { ...OCEAN, color: '#8a2be2', colorName: null }), null).plan.turned)
+  assert.ok(!showOn(true, INITIAL, before, null).plan.turned, 'not on the first state')
+})
+
+test('D37: the CSS has the circle mask, the icon turn, the press and the dice turn, all only with no-preference', () => {
+  assert.match(CSS, /@keyframes tint-reveal \{\s*from \{ clip-path: circle\(0px at var\(--tint-x[^)]*\) var\(--tint-y[^)]*\)\); \}\s*to \{ clip-path: circle\(var\(--tint-r/)
+  assert.match(CSS, /@keyframes tint-turn \{ from \{ transform: rotate\(-90deg\)/)
+  assert.match(CSS, /@keyframes tint-press \{[^}]*scale\(1\)[^}]*\}[^}]*scale\(0\.92\)/)
+  assert.match(CSS, /@keyframes tint-dice \{ from \{ transform: rotate\(0deg\); \} to \{ transform: rotate\(360deg\)/)
+  const start = CSS.indexOf('@media (prefers-reduced-motion: no-preference) {')
+  assert.ok(start > 0)
+  const end = CSS.indexOf('\n}\n', start)
+  const motion = CSS.slice(start, end)
+  assert.match(motion, /button\.pop \{ animation: tint-press 120ms/)
+  assert.match(motion, /\.random\.spin \.icon \{ animation: tint-dice/)
+  assert.match(motion, /\.icon-button\.turn \.icon \{ animation: tint-turn 250ms/)
+  assert.match(motion, /::view-transition-new\(root\) \{ animation: tint-reveal 400ms/)
+  // No animation or transition outside that rule, except the switch-off under reduce.
+  const outside = CSS.slice(0, start) + CSS.slice(end)
+  const uses = outside.match(/(?:animation|transition):[^;]*/g) ?? []
+  assert.ok(uses.length > 0)
+  for (const use of uses) {
+    assert.match(use, /: none( !important)?$/, `${use} is switched off`)
+  }
+  assert.match(CSS, /@media \(prefers-reduced-motion: reduce\) \{\s*\*, \*::before, \*::after \{ animation: none !important; transition: none !important; \}/)
 })
