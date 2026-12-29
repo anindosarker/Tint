@@ -271,8 +271,8 @@ function fromOklch([lightness, chroma, hue]: Oklch): string {
 }
 
 /**
- * The calm frame band of a library color (D20): OKLCH lightness 0.40 to 0.50 and chroma at most
- * 0.13. Named so the judge loop of D20 can tune them.
+ * The calm frame band (D20): OKLCH lightness 0.40 to 0.50 and chroma at most 0.13. The library
+ * applies its official colors since D38; the light theme still takes its deep color from this band.
  */
 export const FRAME_MIN_LIGHTNESS = 0.4
 export const FRAME_MAX_LIGHTNESS = 0.5
@@ -283,9 +283,10 @@ const inBand = ([lightness, chroma]: Oklch): boolean =>
   lightness >= FRAME_MIN_LIGHTNESS && lightness <= FRAME_MAX_LIGHTNESS && chroma <= FRAME_MAX_CHROMA
 
 /**
- * `hex` as a calm window frame color (D20): the OKLCH lightness is set into the band 0.40 to
- * 0.50 and the chroma is capped at 0.13; the hue stays, and the chroma is lowered more only where
- * sRGB needs it. A color already in the band comes back unchanged.
+ * `hex` as a calm color (D20), the deep color of the light theme for a color too pale for it: the
+ * OKLCH lightness is set into the band 0.40 to 0.50 and the chroma is capped at 0.13; the hue stays,
+ * and the chroma is lowered more only where sRGB needs it. A color already in the band comes back
+ * unchanged.
  */
 export function frameColor(hex: string): string {
   const parsed = parseHex(hex)
@@ -354,10 +355,9 @@ export function lightFrameColor(hex: string): string {
 
 /**
  * The least OKLab distance between the pale frames of every two library colors and presets
- * (D32). A one-unit step of each `#rrggbb` channel moves a pale frame by up to about 0.0037, so
- * two frames closer than 0.004 are the same color up to hex rounding.
+ * (D32). The pale band is narrow, so this is less than the distance of the dark window colors.
  */
-export const LIGHT_FRAME_MIN_DISTANCE = 0.004
+export const LIGHT_FRAME_MIN_DISTANCE = 0.012
 
 /** The OKLab (Euclidean) distance between two colors. */
 export function oklabDistance(a: string, b: string): number {
