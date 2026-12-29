@@ -18,6 +18,7 @@ import {
   appearanceOf,
   appliedOfLight,
   calmOf,
+  clearOfUsed,
   colorNameOf,
   favoriteNameOf,
   officialOf,
@@ -173,6 +174,26 @@ async function readColors(orca: OrcaWorkerApi): Promise<Colors> {
     }
   }
   return colors
+}
+
+/**
+ * The colors of the other workspaces, for a random pick (D44): `colors` without `activeId` and
+ * without the workspaces that Orca does not list any more. When Orca gives no list, or only a part
+ * of it, every other saved color counts.
+ */
+async function usedColors(orca: OrcaWorkerApi, colors: Colors, activeId: string): Promise<string[]> {
+  const others = Object.entries(colors).filter(([id]) => id !== activeId)
+  if (others.length === 0) {
+    return []
+  }
+  let listed: ReadonlySet<string> | null = null
+  try {
+    const { workspaces, truncated } = await orca.host.call('workspace.list')
+    listed = truncated ? null : new Set(workspaces.map(({ id }) => id))
+  } catch {
+    // An older Orca, or a host that does not answer: every saved color counts.
+  }
+  return others.filter(([id]) => listed?.has(id) ?? true).map(([, hex]) => hex)
 }
 
 /**
@@ -846,17 +867,23 @@ export function start(orca: OrcaWorkerApi, fadeSteps: number): void {
       return favorite ? setHex(favorite.hex, favorite.name)(active) : same(`Tint: favorite ${slot} is empty.`)
     }
 
-  /** A library color or any color at all, never the present one (D39). */
-  const random: Change = async (active) => setHex(randomColor((await readColors(orca))[active.id]))(active)
+  /** A library color or any color at all, never the present one (D39) or one like another workspace's (D44). */
+  const random: Change = async (active) => {
+    const colors = await readColors(orca)
+    const used = await usedColors(orca, colors, active.id)
+    return setHex(randomColor(colors[active.id], Math.random, used))(active)
+  }
 
   const randomFavorite: Change = async (active) => {
-    const present = (await readColors(orca))[active.id]
-    const choices = (await readFavorites(orca)).filter(
+    const colors = await readColors(orca)
+    const present = colors[active.id]
+    const others = (await readFavorites(orca)).filter(
       (slot): slot is NonNullable<FavoriteSlot> => slot !== null && slot.hex !== present
     )
-    if (choices.length === 0) {
+    if (others.length === 0) {
       return same('Tint: no favorite differs from the present color.')
     }
+    const choices = clearOfUsed(others, (slot) => slot.hex, await usedColors(orca, colors, active.id))
     const favorite = choices[Math.min(choices.length - 1, Math.floor(Math.random() * choices.length))]
     return setHex(favorite.hex, favorite.name)(active)
   }
