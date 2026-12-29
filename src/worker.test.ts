@@ -42,6 +42,8 @@ function workspace(workspaceId?: string, displayName = 'orca-plugin-root'): Cont
 function setup(options: {
   /** The worker module; a wrapper of src/worker.ts changes what the worker sees of Orca. */
   module?: typeof main
+  /** As `module`, on host API 1.10: the mount applies once. */
+  wrapped?: typeof main
   colors?: Record<string, string>
   favorites?: unknown[]
   /** Other storage keys, for example the move keys `deepColors`, `calmColors` and `officialColors`. */
@@ -63,7 +65,7 @@ function setup(options: {
   let revision = 1
   let attempt = 0
   let mounted = false
-  const base = options.module ?? fading(options.fadeSteps ?? 1)
+  const base = options.module ?? options.wrapped ?? fading(options.fadeSteps ?? 1)
   const module = options.readDelay ? slowReads(base, () => (mounted ? (options.readDelay ?? 0) : 0)) : base
   const host = mockHost({
     storage: Object.fromEntries(
@@ -130,6 +132,22 @@ function slowReads(module: typeof main, delay: () => number): typeof main {
         }
       })
       return module.default(Object.create(orca, { storage: { value: storage } }) as typeof orca)
+    }
+  } as typeof main
+}
+
+/** The worker module with no fade and `list` as Orca's answer to `workspace.list`, past the mock host. */
+function listing(list: () => Promise<unknown>): typeof main {
+  const base = fading(1)
+  return {
+    ...base,
+    default(orca: Parameters<typeof main.default>[0]) {
+      const host = Object.create(orca.host) as typeof orca.host
+      const call = orca.host.call.bind(orca.host) as (method: string, params?: unknown) => Promise<unknown>
+      Object.defineProperty(host, 'call', {
+        value: (method: string, params?: unknown) => (method === 'workspace.list' ? list() : call(method, params))
+      })
+      return base.default(Object.create(orca, { host: { value: host } }) as typeof orca)
     }
   } as typeof main
 }
@@ -930,6 +948,51 @@ test('a library color of Tint 1.0.0 or 1.3.0 moves once to the official color; a
   await finish(third.worker)
 })
 
+test('the first paint after an upgrade shows the official color, however the start-up move and the paint interleave (D38)', async () => {
+  const turn = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
+  const turns = async (count: number): Promise<void> => {
+    for (let i = 0; i < count; i += 1) {
+      await turn()
+    }
+  }
+  // Each storage call takes one turn, so the paint and the move take their steps side by side.
+  const base = fading(1)
+  const stepped = {
+    ...base,
+    default(orca: Parameters<typeof main.default>[0]) {
+      const storage = Object.create(orca.storage) as typeof orca.storage
+      const get = orca.storage.get.bind(orca.storage)
+      const set = orca.storage.set.bind(orca.storage)
+      Object.defineProperty(storage, 'get', { value: async (key: string) => (await turn(), get(key)) })
+      Object.defineProperty(storage, 'set', { value: async (key: string, value: never) => (await turn(), set(key, value)) })
+      return base.default(Object.create(orca, { storage: { value: storage } }) as typeof orca)
+    }
+  } as typeof main
+  // Orca hands the subscriber the context after `delay` turns; the start-up work takes about 20.
+  for (let delay = 0; delay <= 24; delay += 1) {
+    let revision = 1
+    const host = mockHost({
+      storage: { colors: { 'ws-a': '#6c50a3' }, deepColors: true, calmColors: true } as unknown as Record<string, never>,
+      results: {
+        'workspace.readContext': async () => (await turns(delay), workspace('ws-a')),
+        'appearance.read': () => ({ revision: rev(revision) }),
+        'appearance.apply': () => {
+          revision += 1
+          return { revision: rev(revision), themeId: 'plugin:tint', mode: 'dark', delivery: 'published' }
+        }
+      }
+    })
+    const worker = await mountWorker(stepped, { host })
+    await turns(delay + 40)
+    const applies = darkApplies(host.calls)
+    assert.ok(applies.length > 0, `delay ${delay}: the first paint ran`)
+    assert.equal(tokensOf(applies[applies.length - 1])['--tab-bar'], '#8839ef', `delay ${delay}`)
+    assert.equal(lastStatus(host).text, '● Catppuccin Mauve', `delay ${delay}`)
+    assert.deepEqual(host.data().storage.colors, { 'ws-a': '#8839ef' }, `delay ${delay}`)
+    await finish(worker)
+  }
+})
+
 test('an unedited old preset favorite slot moves to the new preset hex; an edited slot keeps its value (D20)', async () => {
   const favorites = [
     { name: 'Indigo', hex: '#320d9e' },
@@ -1018,6 +1081,64 @@ test('tint.random and tint.randomFavorite avoid the colors of the other workspac
     // The saved colors of the others stay, also the ones of a removed workspace.
     assert.deepEqual(host.data().storage.colors, { ...colors, 'ws-a': stored() }, name)
     assert.deepEqual(problems(worker), [], name)
+    await finish(worker)
+  }
+})
+
+test('a workspace list that never answers, or fails late, does not stop Random or the commands after it (D44)', async () => {
+  const [mauve, sky, lavender] = windowLibrary().map((color) => color.applied)
+  const late = (): Promise<unknown> =>
+    new Promise((_, reject) => setTimeout(() => reject(new Error('too late')), 1200))
+  for (const [name, list] of [['never answers', () => new Promise(() => undefined)], ['fails late', late]] as const) {
+    const { host, mount } = setup({
+      wrapped: listing(list),
+      colors: { 'ws-a': '#44419a', 'ws-b': mauve, 'ws-gone': sky },
+      initial: workspace('ws-a')
+    })
+    const { worker } = await mount()
+    const start = Date.now()
+    const random = withRandom([0.2, 0], () => worker.command('tint.random'))
+    const state = worker.request('tint.state')
+    const limit = new Promise((_, reject) => setTimeout(() => reject(new Error(`${name}: Tint hangs`)), 3000))
+    await Promise.race([Promise.all([random, state]), limit])
+    assert.ok(Date.now() - start < 2000, `${name}: about 1 second`)
+    // Every saved color counts, as with a list that fails: Mauve and Sky are used.
+    assert.equal((host.data().storage.colors as Record<string, string>)['ws-a'], lavender, name)
+    assert.equal((await state as TintState).color, lavender, name)
+    // The late failure comes now; one that nobody handles would fail this test.
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    assert.deepEqual(problems(worker), [], name)
+    await finish(worker)
+  }
+})
+
+test('a switch while a command runs: the last post and the answer are the state of the workspace that is active then', async () => {
+  const rows = { workspaces: ['ws-a', 'ws-b'].map((id) => ({ id })), truncated: false }
+  const slowList = (): Promise<unknown> => new Promise((resolve) => setTimeout(() => resolve(rows), 300))
+  const cases: [string, Partial<Parameters<typeof setup>[0]>, number, string, unknown?][] = [
+    ['Random waits for the list', { wrapped: listing(slowList) }, 100, 'tint.random'],
+    ['a slow apply', { applyDelay: 80 }, 30, 'tint.set', { hex: '#ff6600' }],
+    ['slow reads', { readDelay: 10 }, 75, 'tint.darken']
+  ]
+  for (const [name, more, wait, request, input] of cases) {
+    const options = { ...more, colors: { 'ws-a': '#44419a', 'ws-b': '#0b6e6e' }, initial: workspace('ws-a') }
+    const { host, mount } = setup(options)
+    const { worker } = await mount()
+    const answer = worker.request(request as 'tint.random', input as never)
+    await new Promise((resolve) => setTimeout(resolve, wait))
+    options.initial = workspace('ws-b', 'other')
+    await Promise.all([answer, worker.emit('workspace.changed', { context: options.initial })])
+    const state = (await answer) as TintState
+    const teal = { ...INDIGO_A, workspaceId: 'ws-b', workspaceName: 'other', color: '#0b6e6e', colorName: 'Teal' }
+    assert.deepEqual(state, teal, `${name}: the answer`)
+    assert.deepEqual(changes(worker.posts).at(-1), teal, `${name}: the last post`)
+    // The window shows ws-b, and the change stays with ws-a.
+    const applies = darkApplies(host.calls)
+    assert.equal(tokensOf(applies[applies.length - 1])['--tab-bar'], '#0b6e6e', `${name}: the window`)
+    assert.equal(lastStatus(host).text, '● Teal', name)
+    const colors = host.data().storage.colors as Record<string, string>
+    assert.notEqual(colors['ws-a'], '#44419a', `${name}: ws-a has the new color`)
+    assert.equal(colors['ws-b'], '#0b6e6e', name)
     await finish(worker)
   }
 })

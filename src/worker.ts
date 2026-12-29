@@ -60,6 +60,11 @@ const SELECT_MODE_MINOR = 11
  * include that write, or the next paint would take it for a mode change made in Orca.
  */
 const REVISION_SETTLE_MS = 1500
+/**
+ * How long a random pick waits for Orca's workspace list (D44). Commands and panel requests run one
+ * at a time, so a list that never comes would stop every later one.
+ */
+const LIST_TIMEOUT_MS = 1000
 const STATUS_ITEM = 'color'
 const SHOW_PANEL = 'tint.showPanel'
 const NO_WORKSPACE = 'Tint: no workspace is active.'
@@ -158,12 +163,16 @@ function errorText(error: unknown): string {
  * a library `light` value saved before D15 reads as the applied color of that library color.
  * Until the calm move (D20), a color saved by Tint 1.0.0 reads as its color now (`calmOf`). Until
  * the official move (D38), a calm library color reads as its official palette color (`officialOf`).
+ *
+ * The flags are read before the colors, one after the other: a paint can run beside the start-up
+ * moves, and each move sets its flag after its colors, so a flag that is set here means colors that
+ * have moved. Colors that moved under a flag still unset stay as they are.
  */
 async function readColors(orca: OrcaWorkerApi): Promise<Colors> {
-  const value = await orca.storage.get(COLORS_KEY)
   const move = (await orca.storage.get(MOVED_KEY)) !== true
   const calm = (await orca.storage.get(CALM_KEY)) !== true
   const official = (await orca.storage.get(OFFICIAL_KEY)) !== true
+  const value = await orca.storage.get(COLORS_KEY)
   const colors: Colors = {}
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     for (const [id, hex] of Object.entries(value)) {
@@ -178,22 +187,41 @@ async function readColors(orca: OrcaWorkerApi): Promise<Colors> {
 }
 
 /**
+ * The ids of the workspaces Orca lists, or null when it gives no list, only a part of it, or none
+ * within `LIST_TIMEOUT_MS`.
+ */
+async function listedWorkspaces(orca: OrcaWorkerApi): Promise<ReadonlySet<string> | null> {
+  const list = async (): Promise<ReadonlySet<string> | null> => {
+    try {
+      const { workspaces, truncated } = await orca.host.call('workspace.list')
+      return truncated ? null : new Set(workspaces.map(({ id }) => id))
+    } catch {
+      // An older Orca, or a host that does not answer; also a failure after the time limit.
+      return null
+    }
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const limit = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), LIST_TIMEOUT_MS)
+  })
+  try {
+    return await Promise.race([list(), limit])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
  * The colors of the other workspaces, for a random pick (D44): `colors` without `activeId` and
- * without the workspaces that Orca does not list any more. When Orca gives no list, or only a part
- * of it, every other saved color counts.
+ * without the workspaces that Orca does not list any more. When Orca gives no whole list in time,
+ * every other saved color counts.
  */
 async function usedColors(orca: OrcaWorkerApi, colors: Colors, activeId: string): Promise<string[]> {
   const others = Object.entries(colors).filter(([id]) => id !== activeId)
   if (others.length === 0) {
     return []
   }
-  let listed: ReadonlySet<string> | null = null
-  try {
-    const { workspaces, truncated } = await orca.host.call('workspace.list')
-    listed = truncated ? null : new Set(workspaces.map(({ id }) => id))
-  } catch {
-    // An older Orca, or a host that does not answer: every saved color counts.
-  }
+  const listed = await listedWorkspaces(orca)
   return others.filter(([id]) => listed?.has(id) ?? true).map(([, hex]) => hex)
 }
 
@@ -775,8 +803,14 @@ export function start(orca: OrcaWorkerApi, fadeSteps: number): void {
     }
   }
 
+  /** The active workspace of the newest `workspace.changed` event, and how many events came. */
+  let newest: Active | null = null
+  let switches = 0
+
   orca.events.on('workspace.changed', async ({ context }) => {
     const workspaceId = context?.workspaceId ?? null
+    newest = context && workspaceId ? { id: workspaceId, name: context.displayName } : null
+    switches += 1
     await painter.paint(workspaceId)
     post(await stateOf(orca, workspaceId, context?.displayName ?? null), false)
   })
@@ -821,17 +855,26 @@ export function start(orca: OrcaWorkerApi, fadeSteps: number): void {
 
   /**
    * Runs `change` with the active workspace (null: none). After a change that saved something
-   * it applies the color again and tells the panels. Returns the result line and the new state.
+   * it applies the color again and tells the panels. Returns the result line and the new state: the
+   * one of the workspace that is active at the end, because the user can switch while `change` runs.
+   * The change itself stays with the workspace it started in.
    */
   const run = (change: (active: Active | null) => Promise<Result>): Promise<{ line: string; state: TintState }> =>
     serial(async () => {
+      const before = switches
       const context = await orca.host.call('workspace.readContext')
       const active = context?.workspaceId ? { id: context.workspaceId, name: context.displayName } : null
       const { line, changed, select } = await change(active)
       if (changed) {
         await painter.refresh(active?.id ?? null, select)
       }
-      const state = await stateOf(orca, active?.id ?? null, active?.name ?? null)
+      const activeNow = (): Active | null => (switches === before ? active : newest)
+      let shown: Active | null
+      let state: TintState
+      do {
+        shown = activeNow()
+        state = await stateOf(orca, shown?.id ?? null, shown?.name ?? null)
+      } while (shown?.id !== activeNow()?.id)
       if (changed) {
         post(state, true)
       }
