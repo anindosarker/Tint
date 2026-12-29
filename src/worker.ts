@@ -158,12 +158,16 @@ function errorText(error: unknown): string {
  * a library `light` value saved before D15 reads as the applied color of that library color.
  * Until the calm move (D20), a color saved by Tint 1.0.0 reads as its color now (`calmOf`). Until
  * the official move (D38), a calm library color reads as its official palette color (`officialOf`).
+ *
+ * The flags are read before the colors, one after the other: a paint can run beside the start-up
+ * moves, and each move sets its flag after its colors, so a flag that is set here means colors that
+ * have moved. Colors that moved under a flag still unset stay as they are.
  */
 async function readColors(orca: OrcaWorkerApi): Promise<Colors> {
-  const value = await orca.storage.get(COLORS_KEY)
   const move = (await orca.storage.get(MOVED_KEY)) !== true
   const calm = (await orca.storage.get(CALM_KEY)) !== true
   const official = (await orca.storage.get(OFFICIAL_KEY)) !== true
+  const value = await orca.storage.get(COLORS_KEY)
   const colors: Colors = {}
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     for (const [id, hex] of Object.entries(value)) {

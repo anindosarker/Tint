@@ -930,6 +930,51 @@ test('a library color of Tint 1.0.0 or 1.3.0 moves once to the official color; a
   await finish(third.worker)
 })
 
+test('the first paint after an upgrade shows the official color, however the start-up move and the paint interleave (D38)', async () => {
+  const turn = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
+  const turns = async (count: number): Promise<void> => {
+    for (let i = 0; i < count; i += 1) {
+      await turn()
+    }
+  }
+  // Each storage call takes one turn, so the paint and the move take their steps side by side.
+  const base = fading(1)
+  const stepped = {
+    ...base,
+    default(orca: Parameters<typeof main.default>[0]) {
+      const storage = Object.create(orca.storage) as typeof orca.storage
+      const get = orca.storage.get.bind(orca.storage)
+      const set = orca.storage.set.bind(orca.storage)
+      Object.defineProperty(storage, 'get', { value: async (key: string) => (await turn(), get(key)) })
+      Object.defineProperty(storage, 'set', { value: async (key: string, value: never) => (await turn(), set(key, value)) })
+      return base.default(Object.create(orca, { storage: { value: storage } }) as typeof orca)
+    }
+  } as typeof main
+  // Orca hands the subscriber the context after `delay` turns; the start-up work takes about 20.
+  for (let delay = 0; delay <= 24; delay += 1) {
+    let revision = 1
+    const host = mockHost({
+      storage: { colors: { 'ws-a': '#6c50a3' }, deepColors: true, calmColors: true } as unknown as Record<string, never>,
+      results: {
+        'workspace.readContext': async () => (await turns(delay), workspace('ws-a')),
+        'appearance.read': () => ({ revision: rev(revision) }),
+        'appearance.apply': () => {
+          revision += 1
+          return { revision: rev(revision), themeId: 'plugin:tint', mode: 'dark', delivery: 'published' }
+        }
+      }
+    })
+    const worker = await mountWorker(stepped, { host })
+    await turns(delay + 40)
+    const applies = darkApplies(host.calls)
+    assert.ok(applies.length > 0, `delay ${delay}: the first paint ran`)
+    assert.equal(tokensOf(applies[applies.length - 1])['--tab-bar'], '#8839ef', `delay ${delay}`)
+    assert.equal(lastStatus(host).text, '● Catppuccin Mauve', `delay ${delay}`)
+    assert.deepEqual(host.data().storage.colors, { 'ws-a': '#8839ef' }, `delay ${delay}`)
+    await finish(worker)
+  }
+})
+
 test('an unedited old preset favorite slot moves to the new preset hex; an edited slot keeps its value (D20)', async () => {
   const favorites = [
     { name: 'Indigo', hex: '#320d9e' },
