@@ -11,63 +11,54 @@ body{background:radial-gradient(1200px 800px at 75% 60%,#1a1a22 0%,#0c0c0f 60%,#
 .tag{position:absolute;left:100px;top:200px;font-size:40px;font-weight:500;color:#c9c9d1;letter-spacing:-.5px}
 .swatches{position:absolute;right:100px;top:104px;display:flex;gap:12px}
 .swatches i{width:30px;height:30px;border-radius:8px;display:block;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
-.win{position:absolute;width:700px;height:440px;border-radius:14px;overflow:hidden;background:#0a0a0a;
+.win{position:absolute;width:700px;border-radius:14px;overflow:hidden;background:var(--background);color:var(--foreground);
   box-shadow:0 40px 80px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.08);display:grid;grid-template-rows:44px 1fr 30px}
-.top{background:var(--c);display:flex;align-items:flex-end;padding:0 0 0 14px;gap:6px;position:relative}
-.dots{position:absolute;left:16px;top:16px;display:flex;gap:8px}
-.dots b{width:12px;height:12px;border-radius:50%;background:rgba(255,255,255,.35);display:block}
-.tab{margin-left:auto;margin-right:0}
-.tabs{position:absolute;left:200px;bottom:0;display:flex;gap:4px}
-.tabs span{height:32px;padding:0 18px;display:flex;align-items:center;font-size:13px;color:rgba(255,255,255,.75);border-radius:8px 8px 0 0}
-.tabs span.on{background:var(--d);color:#fff;box-shadow:inset 0 -2px 0 var(--a)}
-.mid{display:grid;grid-template-columns:180px 1fr;background:var(--d)}
-.side{background:var(--d);padding:14px 10px;display:flex;flex-direction:column;gap:8px;border-right:1px solid var(--c)}
-.side .h{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:rgba(255,255,255,.45);padding:2px 8px 6px}
-.card{height:46px;border-radius:8px;background:rgba(255,255,255,.04);padding:9px 10px;display:flex;flex-direction:column;gap:7px}
-.card.on{background:var(--c)}
-.card u{display:block;height:8px;border-radius:4px;background:rgba(255,255,255,.35);text-decoration:none}
-.card u+u{width:60%;background:rgba(255,255,255,.18)}
-.term{background:#0a0a0a;margin:0 8px 0 0;padding:22px 24px;font:15px/1.75 "SF Mono",Menlo,monospace;color:#a1a1aa}
-.term .p{color:var(--a)}
+.top{background:var(--tab-bar);display:flex;align-items:center}
+.lead{width:180px;align-self:stretch;background:var(--worktree-sidebar);border-right:1px solid var(--sidebar-border);display:flex;align-items:center;gap:8px;padding-left:16px}
+.lead b{width:12px;height:12px;border-radius:50%;background:rgba(255,255,255,.3)}
+.tabs{display:flex;gap:6px;padding-left:10px}
+.tabs span{height:30px;padding:0 16px;display:flex;align-items:center;font-size:13px;font-weight:500;border-radius:7px;background:var(--tab-inactive);color:var(--tab-inactive-foreground)}
+.tabs span.on{background:var(--tab-active);color:var(--tab-active-foreground)}
+.mid{display:grid;grid-template-columns:180px 1fr;min-height:0}
+.side{background:var(--worktree-sidebar);padding:14px 10px;display:flex;flex-direction:column;gap:8px;border-right:1px solid var(--worktree-sidebar-border)}
+.side .h{font-size:11px;letter-spacing:1px;opacity:.65;padding:2px 8px 6px}
+.card{height:46px;border-radius:8px;border:1px solid transparent;background:var(--worktree-sidebar-accent);padding:8px 10px;display:flex;flex-direction:column;gap:7px}
+.card.on{background:var(--worktree-sidebar-active);border-color:var(--worktree-sidebar-active-border)}
+.card u{display:block;height:8px;border-radius:4px;background:rgba(255,255,255,.4);text-decoration:none}
+.card u+u{width:60%;background:rgba(255,255,255,.2)}
+.term{padding:22px 24px;font:15px/1.75 "SF Mono",Menlo,monospace;color:#a1a1aa}
+.term .p{color:var(--tab-active-indicator)}
 .term .ok{color:#4ade80}
 .term .w{color:#e4e4e7}
 .cur{display:inline-block;width:9px;height:17px;background:#e4e4e7;vertical-align:-3px}
-.bar{background:var(--d);border-top:1px solid rgba(255,255,255,.06);display:flex;align-items:center;padding:0 14px;font-size:13px;color:#e4e4e7;gap:18px}
-.bar .dot{color:var(--a)}
-.bar .r{margin-left:auto;color:rgba(255,255,255,.4)}
+.bar{background:var(--worktree-sidebar);border-top:1px solid var(--split-divider);display:flex;align-items:center;padding:0 14px;font-size:13px}
+.bar .r{margin-left:auto;color:var(--muted-foreground)}
 </style></head><body>
-<div class="glow" style="left:1100px;top:500px;width:440px;height:440px;background:#44419a"></div>
-<div class="glow" style="left:620px;top:420px;width:380px;height:380px;background:#8b2b42"></div>
-<div class="glow" style="left:120px;top:340px;width:360px;height:360px;background:#2b6a3a"></div>
-
-<div class="brand"><img src="../icon.png" alt=""><h1>Tint</h1></div>
+<script>
+/*DATA*/
+const line = (mark, text) => `<div><span class="p">${mark}</span> <span class="w">${text}</span></div>`
+const cursor = (mark) => line(mark, '<span class="cur"></span>')
+// From back to front, one for each color of TINT.cover.
+const windows = [
+  { box: 'left:90px;top:340px;height:440px', glow: 'left:120px;top:340px;width:360px;height:360px', tabs: ['terminal', 'agent'], cards: 3, on: 0, branch: 'main',
+    term: line('$', 'npm test') + '<div class="ok">✓ 42 passing</div>' + cursor('$') },
+  { box: 'left:460px;top:410px;height:440px', glow: 'left:620px;top:420px;width:380px;height:380px', tabs: ['agent', 'terminal', 'diff'], cards: 4, on: 1, branch: 'feature-branch',
+    term: line('›', 'fix the build') + '<div>Reading files…</div><div class="ok">✓ Build passes</div>' + cursor('›') },
+  { box: 'left:830px;top:480px;height:460px', glow: 'left:1100px;top:500px;width:440px;height:440px', tabs: ['terminal', 'agent', 'notes'], cards: 4, on: 0, branch: 'my-feature',
+    term: line('$', 'git status') + '<div>On branch my-feature</div><div>nothing to commit, working tree clean</div>' + line('$', 'npm run build') + '<div class="ok">✓ built in 1.2s</div>' + cursor('$') }
+]
+const glows = windows.map((w, i) => `<div class="glow" style="${w.glow};background:${TINT.cover[i].hex}"></div>`).join('')
+const wins = windows.map((w, i) => {
+  const color = TINT.cover[i]
+  const vars = Object.entries(color.dark).map(([name, value]) => `${name}:${value}`).join(';')
+  const cards = Array.from({ length: w.cards }, (_, n) => `<div class="card${n === w.on ? ' on' : ''}"><u></u><u></u></div>`).join('')
+  return `<div class="win" style="${w.box};${vars}">
+  <div class="top"><div class="lead"><b></b><b></b><b></b></div><div class="tabs">${w.tabs.map((tab, n) => `<span${n === 0 ? ' class="on"' : ''}>${tab}</span>`).join('')}</div></div>
+  <div class="mid"><div class="side"><div class="h">WORKSPACES</div>${cards}</div><div class="term">${w.term}</div></div>
+  <div class="bar"><span>● ${color.name}</span><span class="r">${w.branch}</span></div></div>`
+}).join('')
+document.body.innerHTML = glows + `<div class="brand"><img src="${TINT.icon}" alt=""><h1>Tint</h1></div>
 <div class="tag">Each Orca workspace gets its own color.</div>
-<div class="swatches">
-  <i style="background:#44419a"></i><i style="background:#1a6e9c"></i><i style="background:#2b6a3a"></i><i style="background:#753c86"></i>
-  <i style="background:#a3431b"></i><i style="background:#8b2b42"></i><i style="background:#0b6e6e"></i><i style="background:#8a6d0b"></i>
-</div>
-
-<!-- back: Forest -->
-<div class="win" style="left:90px;top:340px;--c:#2b6a3a;--d:#2a3d2f;--a:#80a689">
-  <div class="top"><div class="dots"><b></b><b></b><b></b></div><div class="tabs"><span class="on">terminal</span><span>agent</span></div></div>
-  <div class="mid"><div class="side"><div class="h">Workspaces</div><div class="card on"><u></u><u></u></div><div class="card"><u></u><u></u></div><div class="card"><u></u><u></u></div></div>
-  <div class="term"><div><span class="p">$</span> <span class="w">npm test</span></div><div class="ok">✓ 42 passing</div><div><span class="p">$</span> <span class="cur"></span></div></div></div>
-  <div class="bar"><span><span class="dot">●</span> Forest</span><span class="r">main</span></div>
-</div>
-
-<!-- middle: Crimson -->
-<div class="win" style="left:460px;top:410px;--c:#8b2b42;--d:#472a31;--a:#b9808e">
-  <div class="top"><div class="dots"><b></b><b></b><b></b></div><div class="tabs"><span class="on">agent</span><span>terminal</span><span>diff</span></div></div>
-  <div class="mid"><div class="side"><div class="h">Workspaces</div><div class="card"><u></u><u></u></div><div class="card on"><u></u><u></u></div><div class="card"><u></u><u></u></div><div class="card"><u></u><u></u></div></div>
-  <div class="term"><div><span class="p">›</span> <span class="w">fix the failing build</span></div><div>Reading project files…</div><div class="ok">✓ Build passes</div><div><span class="p">›</span> <span class="cur"></span></div></div></div>
-  <div class="bar"><span><span class="dot">●</span> Crimson</span><span class="r">feature-branch</span></div>
-</div>
-
-<!-- front: Indigo -->
-<div class="win" style="left:830px;top:480px;width:700px;height:460px;--c:#44419a;--d:#32314c;--a:#8f8dc2">
-  <div class="top"><div class="dots"><b></b><b></b><b></b></div><div class="tabs"><span class="on">terminal</span><span>agent</span><span>notes</span></div></div>
-  <div class="mid"><div class="side"><div class="h">Workspaces</div><div class="card on"><u></u><u></u></div><div class="card"><u></u><u></u></div><div class="card"><u></u><u></u></div><div class="card"><u></u><u></u></div></div>
-  <div class="term"><div><span class="p">$</span> <span class="w">git status</span></div><div>On branch my-feature</div><div>nothing to commit, working tree clean</div><div><span class="p">$</span> <span class="w">npm run build</span></div><div class="ok">✓ built in 1.2s</div><div><span class="p">$</span> <span class="cur"></span></div></div></div>
-  <div class="bar"><span><span class="dot">●</span> Indigo</span><span class="r">my-feature</span></div>
-</div>
+<div class="swatches">${TINT.swatches.map((hex) => `<i style="background:${hex}"></i>`).join('')}</div>` + wins
+</script>
 </body></html>

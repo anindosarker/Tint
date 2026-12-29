@@ -26,8 +26,8 @@
     },
     {
       "path": "assets/screenshots/panel-store.png",
-      "alt": "The Tint panel beside an Orca window in the color it applies.",
-      "caption": "Favorites, a custom hex color and 60 library colors.",
+      "alt": "The Tint panel beside an Orca window in the color it applies, with a tooltip that shows the shortcut of the Random button.",
+      "caption": "Favorites, a custom hex color and 61 library colors.",
       "theme": "dark"
     }
   ],
