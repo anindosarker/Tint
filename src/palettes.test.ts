@@ -70,7 +70,7 @@ function named(name: string): ReturnType<typeof windowLibrary>[number] {
   return color
 }
 
-/** The 8 presets and the 60 library colors: name and window color. */
+/** The 8 presets and the 100 library colors: name and window color. */
 const windowColors = (): [name: string, hex: string][] => [
   ...PRESETS.map((preset): [string, string] => [preset.name, preset.hex]),
   ...windowLibrary().map((color): [string, string] => [fullName(color), color.applied])
@@ -104,10 +104,140 @@ const JOINED = [
   'Kanagawa Oni Violet 2'
 ]
 
-test('the library holds at least 50 colors from the 10 palettes, each { palette, name, light, deep }', () => {
+/** The palettes with one set of colors for the dark and the light theme. */
+const ONE_SET = [
+  'Nord',
+  'Solarized',
+  'Oceanic Next',
+  'Ocean Blue Serenity',
+  'Fiery Red Sunset',
+  'Purple Raindrops',
+  'Fresh Greens'
+]
+
+/** The 60 colors of the library before D41: `light`, `deep` and the applied color. */
+const FIRST_60: Record<string, string> = {
+  'Catppuccin Mauve': '#cba6f7 #8839ef #8839ef',
+  'Catppuccin Red': '#f38ba8 #d20f39 #d20f39',
+  'Catppuccin Peach': '#fab387 #fe640b #fe640b',
+  'Catppuccin Sky': '#89dceb #04a5e5 #04a5e5',
+  'Catppuccin Lavender': '#b4befe #7287fd #7287fd',
+  'Catppuccin Blue': '#89b4fa #1e66f5 #1e66f5',
+  'Gruvbox Red': '#cc241d #9d0006 #9d0006',
+  'Gruvbox Green': '#98971a #79740e #79740e',
+  'Gruvbox Blue': '#458588 #076678 #076678',
+  'Gruvbox Purple': '#b16286 #8f3f71 #8f3f71',
+  'Gruvbox Aqua': '#689d6a #427b58 #427b58',
+  'Gruvbox Orange': '#d65d0e #af3a03 #af3a03',
+  'Nord Frost': '#88c0d0 #88c0d0 #88c0d0',
+  'Nord Blue': '#5e81ac #5e81ac #5e81ac',
+  'Nord Yellow': '#ebcb8b #ebcb8b #e9c783',
+  'Nord Light Blue': '#81a1c1 #81a1c1 #81a1c1',
+  'Nord Green': '#a3be8c #a3be8c #a3be8c',
+  'Nord Purple': '#b48ead #b48ead #b48ead',
+  'Dracula Purple': '#bd93f9 #644ac9 #644ac9',
+  'Dracula Pink': '#ff79c6 #a3144d #a3144d',
+  'Dracula Red': '#ff5555 #cb3a2a #cb3a2a',
+  'Dracula Orange': '#ffb86c #a34d14 #a34d14',
+  'Dracula Green': '#50fa7b #14710a #14710a',
+  'Dracula Cyan': '#8be9fd #036a96 #036a96',
+  'Tokyo Night Teal': '#1abc9c #118c74 #118c74',
+  'Tokyo Night Yellow': '#e0af68 #8c6c3e #8c6c3e',
+  'Tokyo Night Magenta': '#bb9af7 #9854f1 #9854f1',
+  'Tokyo Night Red': '#f7768e #f52a65 #f52a65',
+  'Tokyo Night Orange': '#ff9e64 #b15c00 #b15c00',
+  'Tokyo Night Green': '#9ece6a #587539 #587539',
+  'Rosé Pine Love': '#eb6f92 #b4637a #b4637a',
+  'Rosé Pine Gold': '#f6c177 #ea9d34 #ea9d34',
+  'Rosé Pine Rose': '#ebbcba #d7827e #d7827e',
+  'Rosé Pine Leaf': '#95b1ac #6d8f89 #6d8f89',
+  'Rosé Pine Foam': '#9ccfd8 #56949f #56949f',
+  'Rosé Pine Iris': '#c4a7e7 #907aa9 #907aa9',
+  'Solarized Yellow': '#b58900 #b58900 #b58900',
+  'Solarized Red': '#dc322f #dc322f #dc322f',
+  'Solarized Magenta': '#d33682 #d33682 #d33682',
+  'Solarized Violet': '#6c71c4 #6c71c4 #6c71c4',
+  'Solarized Blue': '#268bd2 #268bd2 #268bd2',
+  'Solarized Cyan': '#2aa198 #2aa198 #2aa198',
+  'One Dark Red': '#e06c75 #e45649 #e45649',
+  'One Dark Green': '#98c379 #50a14f #50a14f',
+  'One Dark Orange': '#d19a66 #b76b01 #b76b01',
+  'One Dark Blue': '#61afef #4078f2 #4078f2',
+  'One Dark Purple': '#c678dd #a626a4 #a626a4',
+  'One Dark Cyan': '#56b6c2 #0184bc #0184bc',
+  'Everforest Red': '#e67e80 #f85552 #f85552',
+  'Everforest Orange': '#e69875 #f57d26 #f57d26',
+  'Everforest Green': '#a7c080 #8da101 #8da101',
+  'Everforest Aqua': '#83c092 #35a77c #35a77c',
+  'Everforest Blue': '#7fbbb3 #3a94c5 #3a94c5',
+  'Everforest Purple': '#d699b6 #df69ba #df69ba',
+  'Kanagawa Crystal Blue': '#7e9cd8 #4d699b #4d699b',
+  'Kanagawa Oni Violet': '#957fb8 #624c83 #624c83',
+  'Kanagawa Wave Aqua': '#7aa89f #597b75 #597b75',
+  'Kanagawa Autumn Red': '#c34043 #c84053 #c84053',
+  'Kanagawa Autumn Green': '#76946a #6f894e #6f894e',
+  'Kanagawa Oni Violet 2': '#b8b4d0 #5d57a3 #5d57a3'
+}
+
+test('the library has 100 colors of 17 palettes, in this order (D41)', () => {
+  assert.deepEqual(
+    PALETTES.map((palette) => [palette, LIBRARY.filter((color) => color.palette === palette).length]),
+    [
+      ['Catppuccin', 6],
+      ['Gruvbox', 6],
+      ['Nord', 6],
+      ['Dracula', 6],
+      ['Tokyo Night', 6],
+      ['Rosé Pine', 6],
+      ['Solarized', 6],
+      ['One Dark', 6],
+      ['Everforest', 6],
+      ['Kanagawa', 6],
+      ['Tomorrow', 4],
+      ['Iceberg', 6],
+      ['Oceanic Next', 7],
+      ['Ocean Blue Serenity', 4],
+      ['Fiery Red Sunset', 6],
+      ['Purple Raindrops', 7],
+      ['Fresh Greens', 6]
+    ]
+  )
+  assert.equal(LIBRARY.length, 100)
+})
+
+test('the 40 colors of the 7 new palettes apply the official values of D41 as they are', () => {
+  const values = Object.fromEntries(
+    PALETTES.slice(10).map((palette) => [
+      palette,
+      windowLibrary()
+        .filter((color) => color.palette === palette)
+        .map((color) => color.applied)
+        .join(' ')
+    ])
+  )
+  assert.deepEqual(values, {
+    Tomorrow: '#eab700 #718c00 #4271ae #8959a8',
+    Iceberg: '#cc517a #668e3d #c57339 #2d539e #7759b4 #3f83a6',
+    'Oceanic Next': '#ec5f67 #f99157 #fac863 #5fb3b3 #6699cc #c594c5 #ab7967',
+    'Ocean Blue Serenity': '#023e8a #0077b6 #00b4d8 #48cae4',
+    'Fiery Red Sunset': '#6a040f #d00000 #e85d04 #f48c06 #faa307 #ffba08',
+    'Purple Raindrops': '#f72585 #b5179e #7209b7 #560bad #3a0ca3 #3f37c9 #4895ef',
+    'Fresh Greens': '#95d5b2 #74c69d #52b788 #40916c #2d6a4f #1b4332'
+  })
+})
+
+test('no color of the library before D41 changed: the first 60 keep their name, place and values', () => {
+  const first = windowLibrary().slice(0, 60)
+  assert.deepEqual(first.map(fullName), Object.keys(FIRST_60))
+  for (const color of first) {
+    assert.equal(`${color.light} ${color.deep} ${color.applied}`, FIRST_60[fullName(color)], fullName(color))
+  }
+})
+
+test('the library holds at least 50 colors from the 17 palettes, each { palette, name, light, deep }', () => {
   assert.ok(LIBRARY.length >= 50, `${LIBRARY.length} colors`)
   assert.deepEqual([...new Set(LIBRARY.map((color) => color.palette))], [...PALETTES])
-  assert.equal(PALETTES.length, 10)
+  assert.equal(PALETTES.length, 17)
   for (const color of LIBRARY) {
     const keys = Object.keys(color).filter((key) => key !== 'lightFrame')
     assert.deepEqual(keys.sort(), ['deep', 'light', 'name', 'palette'])
@@ -122,9 +252,9 @@ test('the library holds at least 50 colors from the 10 palettes, each { palette,
   assert.equal(LIBRARY[0].deep, '#8839ef')
 })
 
-test('Nord and Solarized have one set of accents; every other palette, Dracula with Alucard, has its own light theme accent (D38)', () => {
+test('a palette with one set of colors has deep equal to light; every other one, Dracula with Alucard, has its own light theme accent (D38, D41)', () => {
   for (const color of LIBRARY) {
-    if (color.palette === 'Nord' || color.palette === 'Solarized') {
+    if (ONE_SET.includes(color.palette)) {
       assert.equal(color.deep, color.light, fullName(color))
     } else {
       assert.notEqual(color.deep, color.light, fullName(color))
@@ -138,11 +268,9 @@ test('Nord and Solarized have one set of accents; every other palette, Dracula w
 })
 
 test('10 colors left the library and 10 official colors of the same palettes took their places (D38)', () => {
-  const names = LIBRARY.map(fullName)
+  // The 10 palettes of D38.
+  const names = LIBRARY.filter((color) => PALETTES.indexOf(color.palette as (typeof PALETTES)[number]) < 10).map(fullName)
   assert.equal(names.length, 60)
-  for (const palette of PALETTES) {
-    assert.equal(LIBRARY.filter((color) => color.palette === palette).length, 6, palette)
-  }
   assert.deepEqual(names.filter((name) => LEFT.includes(name)), [])
   assert.deepEqual(names.filter((name) => !V1_APPLIED.has(name)).sort(), [...JOINED].sort())
   assert.deepEqual([...V1_APPLIED.keys()].filter((name) => !names.includes(name)).sort(), [...LEFT].sort())
@@ -215,8 +343,17 @@ test('the 10 new library colors apply the official value of their palette (D38)'
   })
 })
 
-/** How many of the 8 presets and 60 library colors keep white tab text at 4.5. */
-const WHITE_TEXT = 34
+/** How many of the 8 presets and 100 library colors keep white tab text at 4.5. */
+const WHITE_TEXT = 49
+
+/** The library colors so dark that their active tab is the darker shade of D29. */
+const DARK = [
+  'Ocean Blue Serenity Navy',
+  'Fiery Red Sunset Maroon',
+  'Purple Raindrops Violet',
+  'Purple Raindrops Indigo',
+  'Fresh Greens Pine'
+]
 
 /** The angle between two hues, in degrees (0 to 180). */
 const hueGap = (a: number, b: number): number => Math.abs(((a - b + 540) % 360) - 180)
@@ -359,7 +496,7 @@ test('dark: every preset and library color keeps every checked pair at 4.5, a cl
   }
 })
 
-test('dark: a color with white tab text keeps the sidebar shade as active tab, at or above the floor (D24, D29)', () => {
+test('dark: a color with white tab text keeps the sidebar shade as active tab, or a darker one for a dark color, at or above the floor (D24, D29)', () => {
   let lowest = Infinity
   let count = 0
   for (const [name, hex] of windowColors()) {
@@ -369,9 +506,15 @@ test('dark: a color with white tab text keeps the sidebar shade as active tab, a
     }
     count += 1
     assert.equal(tokens['--tab-active-foreground'], '#ffffff', `${name} white text`)
-    // The active tab of D24, byte for byte.
-    assert.equal(tokens['--tab-active'], tokens['--worktree-sidebar'], `${name} active tab`)
-    assert.equal(tokens['--tab-active'], mix('#2a2a2a', hex, 0.3), `${name} active tab unchanged`)
+    if (DARK.includes(name)) {
+      // Too dark for its sidebar shade: a shade darker than that one (D29).
+      assert.ok(contrast(tokens['--worktree-sidebar'], hex) < ACTIVE_TAB_MIN_FILL_CONTRAST, `${name} needs D29`)
+      assert.ok(contrast(tokens['--tab-active'], '#ffffff') > contrast(tokens['--worktree-sidebar'], '#ffffff'), `${name} darker shade`)
+    } else {
+      // The active tab of D24, byte for byte.
+      assert.equal(tokens['--tab-active'], tokens['--worktree-sidebar'], `${name} active tab`)
+      assert.equal(tokens['--tab-active'], mix('#2a2a2a', hex, 0.3), `${name} active tab unchanged`)
+    }
     assert.ok(contrast(tokens['--tab-active'], '#ffffff') > contrast(hex, '#ffffff'), `${name} active tab darker than inactive`)
     lowest = Math.min(lowest, contrast(tokens['--tab-active'], tokens['--tab-inactive']))
   }
@@ -510,7 +653,7 @@ test('light: every preset and library color passes every checked pair, a white a
     ...PRESETS.map((preset) => [preset.name, preset.hex]),
     ...windowLibrary().map((color) => [fullName(color), color.applied])
   ]
-  assert.equal(colors.length, 68)
+  assert.equal(colors.length, 108)
   const lightTerminal = buildAppearance(null, 'light').terminal
   for (const [name, hex] of colors) {
     const { app, terminal } = appearanceOf(hex, 'light')
@@ -625,7 +768,7 @@ test('light: every two library colors and presets get pale frames at least LIGHT
     ...PRESETS.map((preset) => [preset.name, lightFrameOf(preset.hex)]),
     ...windowLibrary().map((color) => [fullName(color), lightFrameOf(color.applied)])
   ]
-  assert.equal(frames.length, 68)
+  assert.equal(frames.length, 108)
   for (let i = 0; i < frames.length; i += 1) {
     for (let j = i + 1; j < frames.length; j += 1) {
       const [nameA, frameA] = frames[i]

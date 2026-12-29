@@ -955,9 +955,9 @@ test('an unedited old preset favorite slot moves to the new preset hex; an edite
 test('every library color applied by tint.random shows its official color as --tab-bar (D38)', async () => {
   const { host, mount } = setup({ colors: { 'ws-a': '#44419a' }, initial: workspace('ws-a') })
   const { worker, after } = await mount()
-  for (let i = 0; i < 60; i += 1) {
+  for (let i = 0; i < 100; i += 1) {
     // Below 0.5: a library color (D39).
-    await withRandom([0.2, (i + 0.5) / 60], () => worker.command('tint.random'))
+    await withRandom([0.2, (i + 0.5) / 100], () => worker.command('tint.random'))
     const stored = (host.data().storage.colors as Record<string, string>)['ws-a']
     const picked = windowLibrary().find((color) => color.applied === stored)
     assert.ok(picked, stored)
