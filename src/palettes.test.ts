@@ -41,6 +41,7 @@ import {
 import {
   ACTIVE_TAB_MIN_FILL_CONTRAST,
   LIGHT_MIN_INDICATOR_CONTRAST,
+  TAB_BAR_MIN_STEP,
   blendAppearance,
   buildAppearance,
   type Appearance
@@ -312,7 +313,6 @@ test('every applied library color keeps the tab tokens and passes the D3 walk an
     const tokens = tokensOf(hex)
     assert.equal(tokens['--tab-bar'], hex, fullName(color))
     const bright = contrast(hex, '#ffffff') < 4.5
-    assert.equal(tokens['--tab-inactive'], bright ? tokens['--worktree-sidebar'] : hex, fullName(color))
     for (const [surface, text] of CHECKED_PAIRS) {
       assert.ok(contrast(tokens[surface], tokens[text]) >= 4.5, `${fullName(color)} ${hex} ${surface} ${text}`)
     }
@@ -362,12 +362,9 @@ test('a library color applies its official light theme value as it is; only Nord
   assert.equal(named('Rosé Pine Gold').applied, '#ea9d34')
 })
 
-/** How many of the 8 presets and 61 library colors keep white tab text at 4.5. */
-const WHITE_TEXT = 36
-
-/** The library colors so dark that their active tab is the darker shade of D29. */
-const DARK = [
-  'Ocean Blue Serenity Navy',
+/** The library colors whose sidebar shade is too dark or too near the color for the inactive tabs. */
+const LIGHTER_TABS = [
+  'Gruvbox Red',
   'Fiery Red Sunset Maroon',
   'Purple Raindrops Indigo',
   'Fresh Greens Pine'
@@ -559,65 +556,62 @@ test('dark: every preset, library and custom color keeps every checked pair at 4
     const muted = tokens['--muted-foreground']
     assert.equal(muted, '#acacac')
     assert.ok(contrast(tokens['--worktree-sidebar'], muted) >= 4.5, `${name} ${hex} muted text on the sidebar`)
-    if (contrast(hex, '#ffffff') < 4.5) {
-      assert.ok(contrast(tokens['--tab-active'], muted) >= 4.5, `${name} ${hex} muted text on the active tab`)
-    }
+    assert.ok(contrast(tokens['--tab-active'], muted) >= 4.5, `${name} ${hex} muted text on the active tab`)
     const fill = contrast(tokens['--tab-active'], tokens['--tab-inactive'])
     assert.ok(fill >= ACTIVE_TAB_MIN_FILL_CONTRAST, `${name} ${hex} active tab ${tokens['--tab-active']} fill contrast ${fill}`)
     assert.ok(contrast(tokens['--tab-active-indicator'], tokens['--tab-active']) >= 3, `${name} line`)
   }
 })
 
-test('dark: a color with white tab text keeps the sidebar shade as active tab, or a darker one for a dark color, at or above the floor (D24, D29)', () => {
-  let lowest = Infinity
-  let count = 0
-  for (const [name, hex] of windowColors()) {
+test('dark: the inactive tabs differ from the tab bar and from the active tab by a visible step in every color, very dark ones too (D42)', () => {
+  assert.equal(TAB_BAR_MIN_STEP, 0.08)
+  const custom = [
+    ...customColors(['00', '10', '20', '2a', '34', '40', '5a']),
+    ...['#8c6c3e', '#81a1c1', '#320d9e', '#242352', '#1a1a2e', '#123456', '#3f3f3f', '#4a4a4a', '#ffffff'].map((hex): [string, string] => ['custom', hex])
+  ]
+  for (const [name, hex] of [...windowColors(), ...custom]) {
     const tokens = tokensOf(hex)
-    if (contrast(hex, '#ffffff') < 4.5) {
-      continue
+    const [bar, inactive, active] = [tokens['--tab-bar'], tokens['--tab-inactive'], tokens['--tab-active']]
+    assert.equal(bar, hex, `${name} ${hex} tab bar`)
+    assert.ok(oklabDistance(bar, inactive) >= TAB_BAR_MIN_STEP, `${name} ${hex} inactive tab ${inactive} on the tab bar`)
+    assert.ok(contrast(active, inactive) >= ACTIVE_TAB_MIN_FILL_CONTRAST, `${name} ${hex} active tab ${active} by ${inactive}`)
+    assert.ok(contrast(active, '#ffffff') > contrast(inactive, '#ffffff'), `${name} ${hex} active tab ${active} is the darker one`)
+    assert.equal(tokens['--tab-active-foreground'], '#ffffff', `${name} ${hex} white text`)
+    // The gray that Orca paints on a tab.
+    assert.ok(contrast(inactive, tokens['--muted-foreground']) >= 3, `${name} ${hex} gray icons on ${inactive}`)
+    for (const [surface, text] of CHECKED_PAIRS) {
+      assert.ok(contrast(tokens[surface], tokens[text]) >= 4.5, `${name} ${hex} ${surface} ${text}`)
     }
-    count += 1
-    assert.equal(tokens['--tab-active-foreground'], '#ffffff', `${name} white text`)
-    if (DARK.includes(name)) {
-      // Too dark for its sidebar shade: a shade darker than that one (D29).
-      assert.ok(contrast(tokens['--worktree-sidebar'], hex) < ACTIVE_TAB_MIN_FILL_CONTRAST, `${name} needs D29`)
-      assert.ok(contrast(tokens['--tab-active'], '#ffffff') > contrast(tokens['--worktree-sidebar'], '#ffffff'), `${name} darker shade`)
-    } else {
-      // The active tab of D24, byte for byte.
-      assert.equal(tokens['--tab-active'], tokens['--worktree-sidebar'], `${name} active tab`)
-      assert.equal(tokens['--tab-active'], mix('#2a2a2a', hex, 0.3), `${name} active tab unchanged`)
-    }
-    assert.ok(contrast(tokens['--tab-active'], '#ffffff') > contrast(hex, '#ffffff'), `${name} active tab darker than inactive`)
-    lowest = Math.min(lowest, contrast(tokens['--tab-active'], tokens['--tab-inactive']))
   }
-  assert.equal(count, WHITE_TEXT, 'the 8 presets and the library colors with white tab text')
-  // The floor is the lowest value of these colors (Indigo, 1.47), rounded down.
-  assert.ok(lowest >= ACTIVE_TAB_MIN_FILL_CONTRAST && lowest - ACTIVE_TAB_MIN_FILL_CONTRAST < 0.01, `lowest ${lowest}`)
 })
 
-test('dark: a library color that cannot keep white tab text gets the sidebar shade as inactive tab and a darker active tab (D42)', () => {
-  let count = 0
+test('dark: a preset or library color has the sidebar shade as inactive tab and a darker shade of it as active tab, clear of the tab bar (D42)', () => {
+  const lighter: string[] = []
   for (const [name, hex] of windowColors()) {
-    if (contrast(hex, '#ffffff') >= 4.5) {
-      continue
-    }
-    count += 1
     const tokens = tokensOf(hex)
-    const [inactive, active] = [tokens['--tab-inactive'], tokens['--tab-active']]
-    assert.equal(tokens['--tab-bar'], hex, `${name} official color on the tab bar`)
-    assert.equal(inactive, tokens['--worktree-sidebar'], `${name} inactive tab`)
-    assert.equal(tokens['--tab-active-foreground'], '#ffffff', `${name} white text`)
-    // The first step from the sidebar shade toward the pane color that reaches the floor.
-    const step = Array.from({ length: 100 }, (_, index) => index + 1).find((p) => mix(inactive, tokens['--background'], p / 100) === active)
-    assert.ok(step !== undefined, `${name} ${active} is a darker shade of ${inactive}`)
-    const before = mix(inactive, tokens['--background'], (step - 1) / 100)
-    assert.ok(contrast(before, inactive) < ACTIVE_TAB_MIN_FILL_CONTRAST, `${name} no darker than needed`)
-    const [, chroma, hue] = toOklch(inactive)
-    if (chroma > 0.02) {
-      assert.ok(hueGap(hue, toOklch(active)[2]) <= 10, `${name} ${active} keeps the hue`)
+    const [surface, inactive, active] = [tokens['--worktree-sidebar'], tokens['--tab-inactive'], tokens['--tab-active']]
+    if (inactive !== surface) {
+      lighter.push(name)
+      assert.ok(contrast(inactive, '#ffffff') < contrast(surface, '#ffffff'), `${name} ${inactive} is lighter than ${surface}`)
+    }
+    assert.ok(oklabDistance(hex, active) >= TAB_BAR_MIN_STEP, `${name} active tab ${active} on the tab bar`)
+    // The first step from the sidebar shade toward the pane color that is clear of both.
+    const step = Array.from({ length: 101 }, (_, index) => index).find((p) => mix(surface, tokens['--background'], p / 100) === active)
+    assert.ok(step !== undefined, `${name} ${active} is a darker shade of ${surface}`)
+    if (step > 0) {
+      const before = mix(surface, tokens['--background'], (step - 1) / 100)
+      assert.ok(
+        contrast(before, inactive) < ACTIVE_TAB_MIN_FILL_CONTRAST || oklabDistance(hex, before) < TAB_BAR_MIN_STEP,
+        `${name} no darker than needed`
+      )
+    }
+    const [, chroma, hue] = toOklch(surface)
+    const [, activeChroma, activeHue] = toOklch(active)
+    if (chroma > 0.02 && activeChroma > 0.005) {
+      assert.ok(hueGap(hue, activeHue) <= 10, `${name} ${active} keeps the hue`)
     }
   }
-  assert.equal(count, PRESETS.length + LIBRARY.length - WHITE_TEXT)
+  assert.deepEqual(lighter.sort(), [...LIGHTER_TABS].sort())
 })
 
 test('dark and light: each step of a fade between two colors keeps every checked pair at 4.5, dark also a clear active tab (D36, D38, D42)', () => {
@@ -659,40 +653,33 @@ test('dark: no step of a fade between two library colors makes the text of the i
   }
 })
 
-test('dark: a dark color gets a distinct active tab of the same hue, readable text and line, every checked pair (D29)', () => {
+test('dark: a very dark color gets lighter inactive tabs and a darker active tab of its hue, with a readable line (D29, D42)', () => {
   const shades: Record<string, string> = {}
-  for (const hex of ['#242352', '#1a1a2e', '#202020', '#101010', '#000000']) {
+  for (const hex of ['#5a2030', '#242352', '#1a1a2e', '#2a2a2a', '#202020', '#101010', '#000000']) {
     const tokens = tokensOf(hex)
-    const tab = tokens['--tab-active']
-    shades[hex] = tab
-    assert.equal(tokens['--tab-inactive'], hex, `${hex} inactive tab`)
-    assert.ok(contrast(tab, tokens['--tab-inactive']) >= ACTIVE_TAB_MIN_FILL_CONTRAST, `${hex} fill contrast`)
+    const [inactive, active] = [tokens['--tab-inactive'], tokens['--tab-active']]
+    shades[hex] = `${inactive} ${active}`
     const [, chroma, hue] = toOklch(hex)
-    const [, tabChroma, tabHue] = toOklch(tab)
-    if (chroma > 0.02) {
-      assert.ok(hueGap(hue, tabHue) <= 10, `${hex} ${tab} hue`)
-    } else {
-      assert.ok(tabChroma <= Math.max(chroma, 0.02), `${hex} ${tab} stays grey`)
+    for (const tab of [inactive, active]) {
+      const [, tabChroma, tabHue] = toOklch(tab)
+      if (chroma <= 0.02) {
+        assert.ok(tabChroma <= 0.02, `${hex} ${tab} stays grey`)
+      } else if (tabChroma > 0.005) {
+        assert.ok(hueGap(hue, tabHue) <= 10, `${hex} ${tab} hue`)
+      }
     }
-    assert.ok(contrast(tab, tokens['--tab-active-foreground']) >= 4.5, `${hex} active text`)
-    assert.ok(contrast(tokens['--tab-active-indicator'], tab) >= 3, `${hex} line`)
-    for (const [surface, text] of CHECKED_PAIRS) {
-      assert.ok(contrast(tokens[surface], tokens[text]) >= 4.5, `${hex} ${surface} ${text}`)
-    }
+    assert.ok(contrast(tokens['--tab-active-indicator'], active) >= 3, `${hex} line`)
   }
-  // No darker shade reaches the floor for these, so each gets a lighter shade of its hue.
   assert.deepEqual(shades, {
-    '#242352': '#414152',
-    '#1a1a2e': '#38383e',
-    '#202020': '#3c3c3c',
-    '#101010': '#313131',
-    '#000000': '#2a2a2a'
+    '#5a2030': '#4e3f43 #342529',
+    '#242352': '#373744 #1b1b23',
+    '#1a1a2e': '#2e2e33 #0a0a0a',
+    '#2a2a2a': '#3f3f3f #171717',
+    '#202020': '#343434 #0d0d0d',
+    '#101010': '#2f2f2f #0c0c0c',
+    '#000000': '#2f2f2f #0c0c0c'
   })
-  // A mid dark color gets a darker shade, mixed toward the pane color.
-  const mid = tokensOf('#5a2030')
-  assert.ok(contrast(mid['--tab-active'], '#ffffff') > contrast(mid['--worktree-sidebar'], '#ffffff'), 'darker shade')
-  assert.ok(contrast(mid['--tab-active'], '#5a2030') >= ACTIVE_TAB_MIN_FILL_CONTRAST, 'darker shade fill contrast')
-  // The light theme has no D29 step: its active tab is the white pane (D30).
+  // The light theme has no such step: its active tab is the white pane (D30).
   for (const hex of ['#242352', '#000000']) {
     const light = (JSON.parse(buildAppearance(hex, 'light').app) as { tokens: Record<string, string> }).tokens
     assert.equal(light['--tab-active'], '#ffffff', `${hex} light active tab`)

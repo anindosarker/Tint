@@ -16,7 +16,7 @@ import {
   type ViewState
 } from './panel-view'
 import type { TintState } from './protocol'
-import { blendAppearance, buildAppearance, type Mode } from './theme'
+import { TAB_BAR_MIN_STEP, blendAppearance, buildAppearance, type Mode } from './theme'
 import * as main from './worker'
 
 type Host = ReturnType<typeof mockHost>
@@ -384,11 +384,11 @@ test('tint.random stores a library color or any other color, never the present o
     seen.add(stored)
     const applies = darkApplies(after())
     const tokens = tokensOf(applies[applies.length - 1])
-    // The tab bar stays the color, the inactive tabs too unless it is bright (D42), and every pair
-    // Orca checks reaches 4.5 (D3).
+    // The tab bar stays the color, the inactive tabs are clear of it (D42), and every pair Orca
+    // checks reaches 4.5 (D3).
     assert.equal(tokens['--tab-bar'], stored)
-    const inactive = contrast(stored, '#ffffff') >= 4.5 ? stored : tokens['--worktree-sidebar']
-    assert.equal(tokens['--tab-inactive'], inactive)
+    const inactive = tokens['--tab-inactive']
+    assert.ok(oklabDistance(stored, inactive) >= TAB_BAR_MIN_STEP, `${stored} inactive tab ${inactive}`)
     for (const [surface, text] of pairs) {
       assert.ok(contrast(tokens[surface], tokens[text]) >= 4.5, `${stored} ${surface} ${text}`)
     }
