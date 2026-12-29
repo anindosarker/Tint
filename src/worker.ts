@@ -71,9 +71,10 @@ export const APPLY_LOG = 'Tint: applied the'
 /**
  * The themes a workspace switch or a color change applies (D36): `FADE_STEPS - 1` in-between
  * themes, frame tokens mixed in OKLCH from the old to the new value, then the exact new theme.
- * 1 turns the fade off (one apply). The real Orca's read plus apply time decides the value.
+ * 1 turns the fade off (one apply). The official colors (D38) are further apart than the calm ones
+ * of 1.3.0, so 8 steps keep each step as small as its 5 were; one read plus apply takes about 4 ms.
  */
-export const FADE_STEPS = 5
+export const FADE_STEPS = 8
 /** About how long a fade takes, from its first apply to its last (D36). */
 export const FADE_MS = 300
 /**

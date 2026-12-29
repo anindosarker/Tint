@@ -1,6 +1,6 @@
 // Runs src/worker.ts's activate(orca) over a mock host that answers the appearance calls.
 import { assert, hostError, mockHost, mountWorker, test } from 'orca/testing'
-import { DEFAULT_FAVORITES, PRESETS, adjustLightness, contrast, lightFrameColor, mix, oklabDistance, readableOn } from './colors'
+import { DEFAULT_FAVORITES, PRESETS, adjustLightness, contrast, lightFrameColor, mix, oklabDistance } from './colors'
 import { CALM_APPLIED, V1_APPLIED, appearanceOf, fullName, lightFrameOf, windowLibrary } from './palettes'
 import {
   INITIAL,
@@ -393,7 +393,7 @@ test('tint.random stores a library color or any other color, never the present o
       assert.ok(contrast(tokens[surface], tokens[text]) >= 4.5, `${stored} ${surface} ${text}`)
     }
     assert.ok(
-      contrast(tokens['--tab-inactive-foreground'], mix(inactive, readableOn(inactive), 0.7)) < 1.6,
+      contrast(tokens['--tab-inactive-foreground'], mix(inactive, '#ffffff', 0.7)) < 1.6,
       `${stored} tab text near its start mix`
     )
     // The frame surface keeps its full 30% (D4), or less where the muted text needs it (D42).
@@ -2025,15 +2025,15 @@ test('D35: tint.toggleMode does what Tint: Toggle light and dark does, on host A
 
 // ---------------------------------------------------------------------------------------------
 // D36: a workspace switch or a color change fades the window color in a few quick steps. These
-// tests run the fade with FADE (5) steps, whatever `main.FADE_STEPS` is set to after the measurement.
+// tests run the fade with FADE (8) steps, whatever `main.FADE_STEPS` is set to after the measurement.
 
-const FADE = 5
+const FADE = 8
 
 /** The paint log line of a paint of `n` applies (D36). */
 const PAINT_LINE = (n: number): RegExp =>
   new RegExp(`^${main.PAINT_LOG} ${n} steps in \\d+ ms \\(read\\+apply \\d+ ms each\\)$`)
 
-test('D36: host API 1.10, a switch fades in 5 applies of the stored mode, frame tokens moving in OKLCH, the last one exact', async () => {
+test('D36: host API 1.10, a switch fades in 8 applies of the stored mode, frame tokens moving in OKLCH, the last one exact', async () => {
   for (const mode of ['dark', 'light'] as const) {
     const { host, mount } = setup({
       colors: { 'ws-a': '#44419a', 'ws-b': '#ff6600' },
@@ -2047,7 +2047,7 @@ test('D36: host API 1.10, a switch fades in 5 applies of the stored mode, frame 
     await worker.emit('workspace.changed', { context: workspace('ws-b') })
     const took = Date.now() - began
     const applies = only<ApplyParams & { selectMode?: boolean }>(after(), 'appearance.apply')
-    assert.equal(applies.length, FADE, `${mode}: about 5 applies`)
+    assert.equal(applies.length, FADE, `${mode}: 8 applies`)
     assert.deepEqual(applies.map(baseOf), Array(FADE).fill(mode), `${mode}: each step the stored mode only (D34)`)
     assert.ok(applies.every((params) => !('selectMode' in params)), `${mode}: no selectMode`)
     const from = appearanceOf('#44419a', mode, null)

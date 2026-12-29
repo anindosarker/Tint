@@ -186,17 +186,18 @@ function distinctActiveTab(inactive: string, surface: string): string {
 }
 
 /**
- * The text of the inactive tabs on `surface`: 70% of the way to the black or white that reads best
- * on it, more until Orca keeps it.
+ * The text of the inactive tabs on `surface`: 70% of the way to `ink`, by default the black or white
+ * that reads best on it, more until Orca keeps it.
  */
-export function tabText(surface: string): string {
-  return readableMix(surface, readableOn(surface), 70, 100, [[surface, MIN_CONTRAST]])
+export function tabText(surface: string, ink: string = readableOn(surface)): string {
+  return readableMix(surface, ink, 70, 100, [[surface, MIN_CONTRAST]])
 }
 
 /**
  * The tabs on the tab bar. Orca also checks the active tab text on the inactive tab, and it paints
  * the close button, the pin and the activity mark of a tab in fixed colors for a dark theme, so
- * both tabs are dark enough for white text:
+ * both tabs are dark enough for white text and mix their text toward white, also where black reads a
+ * little better, so that no text jumps from dark to light in a fade:
  * - The inactive tabs have the color itself, or the shade of the left sidebar (`surface`) when the
  *   color cannot keep white text at 4.5 (D42).
  * - The active tab is the shade of the left sidebar (D24), or a darker or lighter one where that is
@@ -209,7 +210,7 @@ function tabTokens(color: string, surface: string): Record<string, string> {
   return {
     '--tab-bar': color,
     '--tab-inactive': inactive,
-    '--tab-inactive-foreground': tabText(inactive),
+    '--tab-inactive-foreground': tabText(inactive, ACTIVE_TAB_FOREGROUND),
     '--tab-active': active,
     '--tab-active-foreground': ACTIVE_TAB_FOREGROUND,
     '--tab-active-indicator': readableMix(color, '#ffffff', 40, 100, [[active, MIN_INDICATOR_CONTRAST]])
