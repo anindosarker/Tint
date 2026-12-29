@@ -352,32 +352,33 @@ test('the dark output is byte for byte the output before the light theme (D26)',
 
 /**
  * The hash of the applied hex and the light app theme (`hex + '\n' + app` of each color, joined by a
- * line break) of the 8 presets and of each palette, before D42 (commit 7e3659d).
+ * line break) of the 8 presets and of each palette, before D42 (commit 7e3659d), for the 61 colors that
+ * D43 keeps.
  */
-const LIGHT_108: readonly (readonly [string, string])[] = [
+const LIGHT_69: readonly (readonly [string, string])[] = [
   ['Presets', '080ca90f55f9c5'],
-  ['Catppuccin', '0bb7d5131e5e6d'],
-  ['Gruvbox', '0a3b2ec592435e'],
-  ['Nord', '0623d0bffb0ed1'],
-  ['Dracula', '0c2433a80ec092'],
-  ['Tokyo Night', '0920de65547409'],
-  ['Rosé Pine', '10b0a261a88adb'],
-  ['Solarized', '1e0f255d2d300c'],
-  ['One Dark', '1233762f538381'],
-  ['Everforest', '17d518634756bf'],
-  ['Kanagawa', '0158dd08723ccf'],
-  ['Tomorrow', '04ff8dae9da048'],
-  ['Iceberg', '1c63390ccc8a39'],
-  ['Oceanic Next', '13727eb6f750c7'],
-  ['Ocean Blue Serenity', '095c02fc4a1f6e'],
-  ['Fiery Red Sunset', '1a35c87bcd976b'],
-  ['Purple Raindrops', '09feb9513eaa4a'],
-  ['Fresh Greens', '142499d504fe0e']
+  ['Catppuccin', '13f083e4f80286'],
+  ['Gruvbox', '060e11366d0544'],
+  ['Nord', '11b65c5b39121a'],
+  ['Dracula', '18287fb15d3055'],
+  ['Tokyo Night', '09651bac20891f'],
+  ['Rosé Pine', '07a0ee9b469a40'],
+  ['Solarized', '0cebc2a285b75a'],
+  ['One Dark', '1b403a4d801b3f'],
+  ['Everforest', '0b3d25ecb7a3be'],
+  ['Kanagawa', '0099a76fad6e43'],
+  ['Tomorrow', '1e73265de63b17'],
+  ['Iceberg', '0fa3718c919455'],
+  ['Oceanic Next', '1a888942489a53'],
+  ['Ocean Blue Serenity', '0b171a0cf14205'],
+  ['Fiery Red Sunset', '0d0f5f7c6902c0'],
+  ['Purple Raindrops', '139e617be00719'],
+  ['Fresh Greens', '1ac69c92aa36db']
 ]
 
-test('the tab bar, the applied hex and the light output of the 8 presets and 100 library colors did not change with D42', () => {
-  assert.deepEqual(LIGHT_108.map(([name]) => name), ['Presets', ...PALETTES])
-  for (const [name, hash] of LIGHT_108) {
+test('the tab bar, the applied hex and the light output of the 8 presets and 61 library colors did not change with D42 and D43', () => {
+  assert.deepEqual(LIGHT_69.map(([name]) => name), ['Presets', ...PALETTES])
+  for (const [name, hash] of LIGHT_69) {
     const colors =
       name === 'Presets'
         ? PRESETS.map((preset) => preset.hex)

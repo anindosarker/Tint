@@ -958,6 +958,23 @@ test('an unedited old preset favorite slot moves to the new preset hex; an edite
   await finish(other.worker)
 })
 
+test('a saved color that left the library with D43 stays, also in the one-time move, and shows its hex value', async () => {
+  // Catppuccin Red left: the official color, and the colors Tint 1.0.0 and 1.3.0 saved for it.
+  assert.ok(!windowLibrary().some((color) => fullName(color) === 'Catppuccin Red'))
+  assert.equal(V1_APPLIED.get('Catppuccin Red'), '#d10e39')
+  assert.equal(CALM_APPLIED.get('Catppuccin Red'), '#9f3e44')
+  const colors = { 'ws-a': '#d20f39', 'ws-b': '#d10e39', 'ws-c': '#9f3e44', 'ws-d': '#6c50a3' }
+  // No move key: every one-time move runs, and only the calm Catppuccin Mauve moves.
+  const { host, mount } = setup({ colors, initial: workspace('ws-a') })
+  const { worker } = await mount()
+  assert.deepEqual(host.data().storage.colors, { ...colors, 'ws-d': '#8839ef' })
+  assert.equal(host.data().storage.officialColors, true)
+  const applies = darkApplies(host.calls)
+  assert.equal(tokensOf(applies[applies.length - 1])['--tab-bar'], '#d20f39')
+  assert.equal(lastStatus(host).text, '● #d20f39')
+  await finish(worker)
+})
+
 test('every library color applied by tint.random shows its official color as --tab-bar (D38)', async () => {
   const { host, mount } = setup({ colors: { 'ws-a': '#44419a' }, initial: workspace('ws-a') })
   const { worker, after } = await mount()
@@ -1417,38 +1434,38 @@ function lightApplies(calls: readonly { method: string; params: unknown }[]): Ap
   return only<ApplyParams>(calls, 'appearance.apply').filter((params) => baseOf(params) === 'light')
 }
 
-const CYAN = windowLibrary().find((color) => fullName(color) === 'One Dark Cyan')
+const BLUE = windowLibrary().find((color) => fullName(color) === 'One Dark Blue')
 
 test('Lighten and Darken of a tuned library color keep its origin, and the light frame keeps its hue (D31)', async () => {
-  assert.ok(CYAN?.lightFrame)
-  const { host, mount } = setup({ colors: { 'ws-a': CYAN.applied }, keys: { mode: 'light' }, initial: workspace('ws-a') })
+  assert.ok(BLUE?.lightFrame)
+  const { host, mount } = setup({ colors: { 'ws-a': BLUE.applied }, keys: { mode: 'light' }, initial: workspace('ws-a') })
   const { worker, after } = await mount()
-  const lighter = adjustLightness(CYAN.applied, 0.1)
+  const lighter = adjustLightness(BLUE.applied, 0.1)
   assert.equal(await worker.command('tint.lighten'), `Tint: orca-plugin-root is now ${lighter}.`)
-  assert.deepEqual(host.data().storage.origins, { 'ws-a': { hex: lighter, origin: CYAN.applied } })
+  assert.deepEqual(host.data().storage.origins, { 'ws-a': { hex: lighter, origin: BLUE.applied } })
   let light = lightApplies(after())
-  assert.equal(tokensOf(light[light.length - 1])['--tab-bar'], lightFrameOf(lighter, CYAN.applied))
-  assert.notEqual(lightFrameOf(lighter, CYAN.applied), lightFrameColor(lighter))
+  assert.equal(tokensOf(light[light.length - 1])['--tab-bar'], lightFrameOf(lighter, BLUE.applied))
+  assert.notEqual(lightFrameOf(lighter, BLUE.applied), lightFrameColor(lighter))
   // The dark theme is the same as with no origin.
-  assert.equal(appearanceOf(lighter, 'dark', CYAN.applied).app, appearanceOf(lighter, 'dark').app)
+  assert.equal(appearanceOf(lighter, 'dark', BLUE.applied).app, appearanceOf(lighter, 'dark').app)
   // A second step keeps the first origin.
   const back = adjustLightness(lighter, -0.1)
   await worker.command('tint.darken')
-  assert.deepEqual(host.data().storage.origins, { 'ws-a': { hex: back, origin: CYAN.applied } })
+  assert.deepEqual(host.data().storage.origins, { 'ws-a': { hex: back, origin: BLUE.applied } })
   light = lightApplies(after())
-  assert.equal(tokensOf(light[light.length - 1])['--tab-bar'], lightFrameOf(back, CYAN.applied))
+  assert.equal(tokensOf(light[light.length - 1])['--tab-bar'], lightFrameOf(back, BLUE.applied))
   // The origin also reaches the paint of a workspace switch.
   await worker.emit('workspace.changed', { context: workspace('ws-b') })
   await worker.emit('workspace.changed', { context: workspace('ws-a') })
   light = lightApplies(after())
-  assert.equal(tokensOf(light[light.length - 1])['--tab-bar'], lightFrameOf(back, CYAN.applied))
+  assert.equal(tokensOf(light[light.length - 1])['--tab-bar'], lightFrameOf(back, BLUE.applied))
   await finish(worker)
 })
 
 test('a saved color with no origin (saved before D31) loads and gets the computed light frame', async () => {
-  assert.ok(CYAN)
-  const lighter = adjustLightness(CYAN.applied, 0.1)
-  for (const keys of [undefined, { origins: { 'ws-a': { hex: '#123456', origin: CYAN.applied } } }]) {
+  assert.ok(BLUE)
+  const lighter = adjustLightness(BLUE.applied, 0.1)
+  for (const keys of [undefined, { origins: { 'ws-a': { hex: '#123456', origin: BLUE.applied } } }]) {
     const { host, mount } = setup({ colors: { 'ws-a': lighter }, keys: { ...keys, mode: 'light' }, initial: workspace('ws-a') })
     const { worker } = await mount()
     const [light] = only<ApplyParams>(host.calls, 'appearance.apply')
@@ -1461,7 +1478,7 @@ test('a saved color with no origin (saved before D31) loads and gets the compute
 })
 
 test('a new hex, a preset, a random color or Clear after a stepped library color clears the origin (D31)', async () => {
-  assert.ok(CYAN)
+  assert.ok(BLUE)
   const changes: [string, (worker: Awaited<ReturnType<ReturnType<typeof setup>['mount']>>['worker']) => Promise<unknown>][] = [
     ['tint.set', (worker) => worker.request('tint.set', { hex: '#ff6600' })],
     ['tint.favorite.1', (worker) => worker.command('tint.favorite.1')],
@@ -1470,7 +1487,7 @@ test('a new hex, a preset, a random color or Clear after a stepped library color
     ['tint.clearAll', (worker) => worker.command('tint.clearAll')]
   ]
   for (const [name, change] of changes) {
-    const { host, mount } = setup({ colors: { 'ws-a': CYAN.applied }, keys: { mode: 'light' }, initial: workspace('ws-a') })
+    const { host, mount } = setup({ colors: { 'ws-a': BLUE.applied }, keys: { mode: 'light' }, initial: workspace('ws-a') })
     const { worker, after } = await mount()
     await worker.command('tint.lighten')
     assert.ok((host.data().storage.origins as Record<string, unknown>)['ws-a'], `${name} origin before`)
@@ -1881,8 +1898,8 @@ test('task 28: with the panel open, 10 switches dark to light and back keep the 
 })
 
 test('task 28: a theme event, tint.setMode and Toggle light and dark never write the colors; Darken does', async () => {
-  const stepped = adjustLightness(CYAN?.applied ?? '#44419a', 0.1)
-  const origins = { 'ws-a': { hex: stepped, origin: CYAN?.applied ?? '#44419a' } }
+  const stepped = adjustLightness(BLUE?.applied ?? '#44419a', 0.1)
+  const origins = { 'ws-a': { hex: stepped, origin: BLUE?.applied ?? '#44419a' } }
   const { host, window, switchMode } = orcaWindow({ 'ws-a': stepped, 'ws-b': '#242352' }, { origins })
   const worker = await mountWorker(main, { host })
   await worker.emit('workspace.changed', { context: workspace('ws-a') })
