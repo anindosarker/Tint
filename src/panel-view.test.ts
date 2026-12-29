@@ -825,6 +825,39 @@ test('D37: with no startViewTransition, or with reduced motion, the render runs 
   assert.equal(reduced.drawn(), 1)
 })
 
+test('D37: on a hidden page the render runs at once, with no view transition', () => {
+  const stub = stubDocument(true)
+  let drawn = 0
+  assert.ok(!revealed({ ...stub.doc, hidden: true }, () => void drawn++, { x: 1, y: 2 }, 3, false))
+  assert.equal(drawn, 1, 'drawn at once')
+  assert.equal(stub.calls.length, 0)
+  assert.ok(revealed({ ...stub.doc, hidden: false }, () => void drawn++, { x: 1, y: 2 }, 3, false))
+})
+
+test('D37: a page that hides during the transition still renders, leaves no rejected promise, and shows a real error', async () => {
+  // An unhandled rejection fails this test: Node reports it before the wait at the end is over.
+  const aborted = () => Promise.reject(new Error('Transition was aborted because of invalid state. Document hidden'))
+  const doc: TransitionDocument = {
+    ...stubDocument(false).doc,
+    startViewTransition(update) {
+      update()
+      return { ready: aborted(), finished: aborted(), updateCallbackDone: aborted() }
+    }
+  }
+  let drawn = 0
+  const reported: string[] = []
+  const report = (error: unknown): void => void reported.push(String(error))
+  assert.ok(revealed(doc, () => void drawn++, { x: 1, y: 2 }, 3, false, report))
+  assert.equal(drawn, 1, 'the DOM update ran')
+  assert.equal(reported.length, 0, 'the dropped animation is no error')
+  const broken = (): void => {
+    throw new Error('draw failed')
+  }
+  revealed(doc, broken, { x: 1, y: 2 }, 3, false, report)
+  assert.equal(reported.join(), 'Error: draw failed', 'an error of the update shows once')
+  await new Promise((resolve) => setTimeout(resolve, 10))
+})
+
 test('D37: a render that changes nothing starts no animation; a change that is not a color or mode draws at once', () => {
   const state = view(OCEAN)
   // The same worker state again (a push after the answer): nothing to draw.
