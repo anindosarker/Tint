@@ -27,7 +27,7 @@ import {
   rebuilt,
   revealRadius,
   revealed,
-  renderPlan,
+  renderer,
   revealsFrom,
   schemeOf,
   themeSeen,
@@ -41,7 +41,6 @@ import {
   type NavGroup,
   type Origin,
   type Outcome,
-  type Shown,
   type ViewState
 } from './panel-view'
 import type { TintState } from './protocol'
@@ -51,8 +50,6 @@ let noteTimer: ReturnType<typeof setTimeout> | undefined
 /** What the panel knows of Orca's light or dark mode (D27); the page class gives the first one. */
 let watch: ModeWatch = themeSeen(MODE_WATCH, schemeOf(document.documentElement.classList))
 let settleTimer: ReturnType<typeof setTimeout> | undefined
-/** The markup on the page and the worker state it shows: a render that changes nothing does nothing (D37). */
-let shown: Shown = { markup: '', tint: null }
 /** The center of the pressed button whose request may bring a new color or mode, until it is answered. */
 let pressedAt: Origin | null = null
 /** The markup each button was written with, to keep an unchanged button on the next render. */
@@ -220,24 +217,21 @@ function draw(html: string, turned: boolean): void {
  * mode grows as a circle from the pressed button, or from the top center for a change the panel did
  * not click (D37); with no `startViewTransition` or with reduced motion it shows at once.
  */
-function render(): void {
-  // A new custom picker: what the old one's color panel sends later is not the person's pick (task 28).
-  view = rebuilt(view)
-  const next: Shown = { markup: markup(view), tint: view.tint }
-  const width = window.innerWidth
-  const plan = renderPlan(shown, next, pressedAt, width)
-  if (!plan.draw) {
-    syncFields(null)
-    return
-  }
-  shown = next
-  const update = (): void => draw(next.markup, plan.turned)
-  if (plan.origin) {
-    revealed(document, update, plan.origin, revealRadius(plan.origin, width, window.innerHeight), reduceMotion())
-  } else {
-    update()
-  }
-}
+const show = renderer({
+  next() {
+    // A new custom picker: what the old one's color panel sends later is not the person's pick (task 28).
+    view = rebuilt(view)
+    return { markup: markup(view), tint: view.tint }
+  },
+  width: () => window.innerWidth,
+  hidden: () => document.hidden,
+  draw,
+  unchanged: () => syncFields(null),
+  reveal: (update, origin) =>
+    void revealed(document, update, origin, revealRadius(origin, window.innerWidth, window.innerHeight), reduceMotion())
+})
+
+const render = (): void => show(pressedAt)
 
 /** Starts the press reaction of `element` again, and the dice turn of Random (D37). */
 function pressed(element: HTMLElement): void {
