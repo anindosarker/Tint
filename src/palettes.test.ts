@@ -17,8 +17,10 @@ import {
   toOklch
 } from './colors'
 import {
+  CALM_APPLIED,
   CHECKED_PAIRS,
   LIBRARY,
+  LIBRARY_MIN_DISTANCE,
   V1_APPLIED,
   appearanceOf,
   appliedOfLight,
@@ -30,12 +32,19 @@ import {
   fullName,
   libraryColorOf,
   lightFrameOf,
+  officialOf,
   originOf,
   randomLibraryColor,
   windowColor,
   windowLibrary
 } from './palettes'
-import { ACTIVE_TAB_MIN_FILL_CONTRAST, LIGHT_MIN_INDICATOR_CONTRAST, buildAppearance } from './theme'
+import {
+  ACTIVE_TAB_MIN_FILL_CONTRAST,
+  LIGHT_MIN_INDICATOR_CONTRAST,
+  blendAppearance,
+  buildAppearance,
+  type Appearance
+} from './theme'
 
 /** A seeded random source, so a failing case can be found again. */
 function seeded(seed: number): () => number {
@@ -46,20 +55,61 @@ function seeded(seed: number): () => number {
   }
 }
 
+const parseTokens = ({ app }: Appearance): Record<string, string> =>
+  (JSON.parse(app) as { tokens: Record<string, string> }).tokens
+
 function tokensOf(color: string): Record<string, string> {
-  return (JSON.parse(buildAppearance(color).app) as { tokens: Record<string, string> }).tokens
+  return parseTokens(buildAppearance(color))
 }
+
+/** The library color with this full name. */
+function named(name: string): ReturnType<typeof windowLibrary>[number] {
+  const color = windowLibrary().find((entry) => fullName(entry) === name)
+  assert.ok(color, name)
+  return color
+}
+
+/** The 8 presets and the 60 library colors: name and window color. */
+const windowColors = (): [name: string, hex: string][] => [
+  ...PRESETS.map((preset): [string, string] => [preset.name, preset.hex]),
+  ...windowLibrary().map((color): [string, string] => [fullName(color), color.applied])
+]
+
+/** The 10 colors that left the library with D38. */
+const LEFT = [
+  'Catppuccin Green',
+  'Catppuccin Sapphire',
+  'Nord Red',
+  'Nord Orange',
+  'Tokyo Night Blue',
+  'Tokyo Night Cyan',
+  'Rosé Pine Pine',
+  'Solarized Orange',
+  'Kanagawa Sakura Pink',
+  'Kanagawa Surimi Orange'
+]
+
+/** The 10 official colors that took their places (D38). */
+const JOINED = [
+  'Catppuccin Sky',
+  'Catppuccin Lavender',
+  'Nord Yellow',
+  'Nord Light Blue',
+  'Tokyo Night Teal',
+  'Tokyo Night Yellow',
+  'Rosé Pine Leaf',
+  'Solarized Yellow',
+  'Kanagawa Wave Aqua',
+  'Kanagawa Oni Violet 2'
+]
 
 test('the library holds at least 50 colors from the 10 palettes, each { palette, name, light, deep }', () => {
   assert.ok(LIBRARY.length >= 50, `${LIBRARY.length} colors`)
   assert.deepEqual([...new Set(LIBRARY.map((color) => color.palette))], [...PALETTES])
   assert.equal(PALETTES.length, 10)
   for (const color of LIBRARY) {
-    const keys = Object.keys(color).filter((key) => key !== 'frame' && key !== 'lightFrame')
+    const keys = Object.keys(color).filter((key) => key !== 'lightFrame')
     assert.deepEqual(keys.sort(), ['deep', 'light', 'name', 'palette'])
-    if (color.frame !== undefined) {
-      assert.match(color.frame, /^#[0-9a-f]{6}$/, fullName(color))
-    }
     assert.match(color.light, /^#[0-9a-f]{6}$/, fullName(color))
     assert.match(color.deep, /^#[0-9a-f]{6}$/, fullName(color))
     assert.ok(color.name.length > 0)
@@ -71,16 +121,30 @@ test('the library holds at least 50 colors from the 10 palettes, each { palette,
   assert.equal(LIBRARY[0].deep, '#8839ef')
 })
 
-test('Solarized deep is light; Nord and Dracula deep is their tuned frame, else computed from light by the frame band', () => {
+test('Nord and Solarized have one set of accents; every other palette, Dracula with Alucard, has its own light theme accent (D38)', () => {
   for (const color of LIBRARY) {
-    if (color.palette === 'Solarized') {
+    if (color.palette === 'Nord' || color.palette === 'Solarized') {
       assert.equal(color.deep, color.light, fullName(color))
-    } else if (color.palette === 'Nord' || color.palette === 'Dracula') {
-      assert.equal(color.deep, color.frame ?? frameColor(color.light), fullName(color))
     } else {
       assert.notEqual(color.deep, color.light, fullName(color))
     }
   }
+  // Alucard, the light theme of Dracula.
+  assert.deepEqual(
+    Object.fromEntries(LIBRARY.filter((color) => color.palette === 'Dracula').map((color) => [color.name, color.deep])),
+    { Purple: '#644ac9', Pink: '#a3144d', Red: '#cb3a2a', Orange: '#a34d14', Green: '#14710a', Cyan: '#036a96' }
+  )
+})
+
+test('10 colors left the library and 10 official colors of the same palettes took their places (D38)', () => {
+  const names = LIBRARY.map(fullName)
+  assert.equal(names.length, 60)
+  for (const palette of PALETTES) {
+    assert.equal(LIBRARY.filter((color) => color.palette === palette).length, 6, palette)
+  }
+  assert.deepEqual(names.filter((name) => LEFT.includes(name)), [])
+  assert.deepEqual(names.filter((name) => !V1_APPLIED.has(name)).sort(), [...JOINED].sort())
+  assert.deepEqual([...V1_APPLIED.keys()].filter((name) => !names.includes(name)).sort(), [...LEFT].sort())
 })
 
 test('every applied library color keeps the tab tokens and passes the D3 walk and the D4 frame', () => {
@@ -119,66 +183,51 @@ test('a color that fits stays as it is; a pale one is darkened', () => {
   }
 })
 
-test('a library color applies its tuned frame, else frameColor(deep); the D3 and D4 darkening after the band changes none', () => {
+test('a library color applies its official light theme value as it is; only Nord Yellow is darkened (D38)', () => {
+  const darkened: Record<string, string> = {}
   for (const color of windowLibrary()) {
-    const frame = color.frame ?? frameColor(color.deep)
-    assert.equal(color.applied, windowColor(frame), fullName(color))
-    assert.equal(color.applied, frame, fullName(color))
+    assert.equal(color.applied, windowColor(color.deep), fullName(color))
+    if (color.applied !== color.deep) {
+      darkened[fullName(color)] = `${color.deep} ${color.applied}`
+    }
   }
-  assert.equal(windowLibrary()[0].applied, frameColor('#8839ef'))
-  // A deep value in the lightness band keeps its lightness and loses only chroma (Gruvbox Red faded_red).
-  assert.equal(windowLibrary().find((color) => fullName(color) === 'Gruvbox Red')?.applied, '#8b2d25')
-  // Dracula Cyan has a tuned frame: the band alone gives the band color of Catppuccin Sapphire.
-  const cyan = windowLibrary().find((color) => fullName(color) === 'Dracula Cyan')
-  assert.equal(cyan?.applied, '#006a7b')
-  const sapphire = windowLibrary().find((color) => fullName(color) === 'Catppuccin Sapphire')
-  assert.equal(frameColor(cyan!.light), frameColor(sapphire!.deep))
+  assert.deepEqual(darkened, { 'Nord Yellow': '#ebcb8b #e9c783' })
+  // The official values, not the calm band of D20.
+  assert.equal(named('Catppuccin Mauve').applied, '#8839ef')
+  assert.equal(named('Gruvbox Red').applied, '#9d0006')
+  assert.equal(named('Dracula Cyan').applied, '#036a96')
+  assert.equal(named('Rosé Pine Gold').applied, '#ea9d34')
 })
 
-test('a tuned frame (D20, judge round 1) is applied as it is and stays calm: OKLCH L 0.40 to 0.60, chroma at most 0.13', () => {
-  const tuned = Object.fromEntries(
-    windowLibrary()
-      .filter((color) => color.frame !== undefined)
-      .map((color) => [fullName(color), color.applied])
-  )
-  assert.deepEqual(tuned, {
-    'Catppuccin Sapphire': '#006787',
-    'Gruvbox Green': '#55660c',
-    'Nord Purple': '#814979',
-    'Dracula Orange': '#995011',
-    'Dracula Cyan': '#006a7b',
-    'Rosé Pine Gold': '#8b6400',
-    'Rosé Pine Rose': '#9c666b',
-    'Rosé Pine Pine': '#1c5979',
-    'Rosé Pine Foam': '#277676',
-    'Rosé Pine Iris': '#715391',
-    'Solarized Orange': '#9c4d11',
-    'Solarized Red': '#99383f',
-    'One Dark Orange': '#964c0f',
-    'One Dark Cyan': '#00707d',
-    'Everforest Green': '#4d6c18',
-    'Kanagawa Sakura Pink': '#90466e',
-    'Kanagawa Autumn Red': '#9c3d3a'
+test('the 10 new library colors apply the official value of their palette (D38)', () => {
+  assert.deepEqual(Object.fromEntries(JOINED.map((name) => [name, named(name).deep])), {
+    'Catppuccin Sky': '#04a5e5',
+    'Catppuccin Lavender': '#7287fd',
+    'Nord Yellow': '#ebcb8b',
+    'Nord Light Blue': '#81a1c1',
+    'Tokyo Night Teal': '#118c74',
+    'Tokyo Night Yellow': '#8c6c3e',
+    'Rosé Pine Leaf': '#6d8f89',
+    'Solarized Yellow': '#b58900',
+    'Kanagawa Wave Aqua': '#597b75',
+    'Kanagawa Oni Violet 2': '#5d57a3'
   })
-  for (const [name, hex] of Object.entries(tuned)) {
-    const [lightness, chroma] = toOklch(hex)
-    assert.ok(lightness >= 0.4 && lightness <= 0.6, `${name} ${hex} L ${lightness}`)
-    assert.ok(chroma <= 0.13, `${name} ${hex} C ${chroma}`)
-  }
 })
+
+/** How many of the 8 presets and 60 library colors keep white tab text at 4.5. */
+const WHITE_TEXT = 34
 
 /** The angle between two hues, in degrees (0 to 180). */
 const hueGap = (a: number, b: number): number => Math.abs(((a - b + 540) % 360) - 180)
 
-test('every library color without a tuned frame is applied in the calm band, its hue kept (D20)', () => {
-  for (const color of windowLibrary()) {
-    if (color.frame !== undefined) {
-      continue
+test('every two library colors are at least LIBRARY_MIN_DISTANCE apart in the window (D38)', () => {
+  assert.equal(LIBRARY_MIN_DISTANCE, 0.03)
+  const colors = windowLibrary()
+  for (const [index, a] of colors.entries()) {
+    for (const b of colors.slice(index + 1)) {
+      const distance = oklabDistance(a.applied, b.applied)
+      assert.ok(distance >= LIBRARY_MIN_DISTANCE, `${fullName(a)} ${a.applied} and ${fullName(b)} ${b.applied} distance ${distance}`)
     }
-    const [lightness, chroma, hue] = toOklch(color.applied)
-    assert.ok(lightness >= 0.4 && lightness <= 0.5, `${fullName(color)} ${color.applied} L ${lightness}`)
-    assert.ok(chroma <= 0.13, `${fullName(color)} ${color.applied} C ${chroma}`)
-    assert.ok(hueGap(hue, toOklch(color.deep)[2]) <= 2, `${fullName(color)} ${color.applied} hue`)
   }
 })
 
@@ -211,15 +260,15 @@ test('library names: colorNameOf, favoriteNameOf, libraryColorOf', () => {
   // before D15).
   assert.equal(libraryColorOf('#cba6f7')?.applied, mauve.applied)
   assert.equal(libraryColorOf('#8839ef')?.applied, mauve.applied)
-  assert.equal(libraryColorOf('#50fa7b')?.applied, '#1c7635')
-  assert.equal(libraryColorOf('#1c7635')?.light, '#50fa7b')
+  assert.equal(libraryColorOf('#50fa7b')?.applied, '#14710a')
+  assert.equal(libraryColorOf('#14710a')?.light, '#50fa7b')
   assert.equal(colorNameOf('#50fa7b', DEFAULT_FAVORITES), 'Dracula Green')
   assert.equal(favoriteNameOf('#50fa7b'), 'Dracula Green')
   assert.equal(colorNameOf('#fe640b', DEFAULT_FAVORITES), 'Catppuccin Peach')
 })
 
 test('randomLibraryColor never gives the present color by its light, deep or applied hex', () => {
-  for (const present of ['#50fa7b', '#1c7635', '#cba6f7', '#8839ef', frameColor('#8839ef')]) {
+  for (const present of ['#50fa7b', '#14710a', '#cba6f7', '#8839ef', '#ebcb8b', '#e9c783']) {
     const name = fullName(libraryColorOf(present)!)
     for (let i = 0; i < 100; i += 1) {
       const value = i / 100
@@ -227,7 +276,7 @@ test('randomLibraryColor never gives the present color by its light, deep or app
       assert.notEqual(fullName(pick), name, present)
     }
   }
-  assert.equal(windowLibrary().filter((color) => color.applied !== '#1c7635').length, LIBRARY.length - 1)
+  assert.equal(windowLibrary().filter((color) => color.applied !== '#14710a').length, LIBRARY.length - 1)
 })
 
 test('appliedOfLight maps a library light value to its applied color, and nothing else (D16)', () => {
@@ -247,39 +296,78 @@ test('appliedOfLight maps a library light value to its applied color, and nothin
   assert.equal(appliedOfLight('#cba6f7'), windowLibrary().find((color) => fullName(color) === 'Catppuccin Mauve')?.applied)
 })
 
-test('every preset and library color gets the tinted sidebar shade as active tab, a visible line and passes every checked pair (D24)', () => {
-  const colors = [
-    ...PRESETS.map((preset) => [preset.name, preset.hex]),
-    ...windowLibrary().map((color) => [fullName(color), color.applied])
-  ]
+test('dark: every preset and library color keeps every checked pair at 4.5, a clear active tab and a visible line (D24, D29, D38)', () => {
+  const colors = windowColors()
   assert.equal(colors.length, PRESETS.length + LIBRARY.length)
   for (const [name, hex] of colors) {
     const tokens = tokensOf(hex)
-    assert.equal(tokens['--tab-active'], tokens['--worktree-sidebar'], `${name} active tab`)
-    assert.ok(contrast(tokens['--tab-active'], '#ffffff') > contrast(hex, '#ffffff'), `${name} active tab darker than inactive`)
-    assert.ok(contrast(tokens['--tab-active'], tokens['--tab-active-foreground']) >= 4.5, `${name} active text`)
-    assert.ok(contrast(tokens['--tab-active-indicator'], tokens['--tab-active']) >= 3, `${name} line`)
     for (const [surface, text] of CHECKED_PAIRS) {
       assert.ok(contrast(tokens[surface], tokens[text]) >= 4.5, `${name} ${hex} ${surface} ${text}`)
     }
+    const fill = contrast(tokens['--tab-active'], tokens['--tab-inactive'])
+    assert.ok(fill >= ACTIVE_TAB_MIN_FILL_CONTRAST, `${name} ${hex} active tab ${tokens['--tab-active']} fill contrast ${fill}`)
+    assert.ok(contrast(tokens['--tab-active-indicator'], tokens['--tab-active']) >= 3, `${name} line`)
   }
 })
 
-test('dark: the 68 preset and library colors keep the sidebar shade as active tab, at or above the floor (D29)', () => {
-  const colors = [
-    ...PRESETS.map((preset) => [preset.name, preset.hex]),
-    ...windowLibrary().map((color) => [fullName(color), color.applied])
-  ]
-  assert.equal(colors.length, 68)
+test('dark: a color with white tab text keeps the sidebar shade as active tab, at or above the floor (D24, D29)', () => {
   let lowest = Infinity
-  for (const [name, hex] of colors) {
+  let count = 0
+  for (const [name, hex] of windowColors()) {
     const tokens = tokensOf(hex)
+    if (contrast(hex, '#ffffff') < 4.5) {
+      continue
+    }
+    count += 1
+    assert.equal(tokens['--tab-active-foreground'], '#ffffff', `${name} white text`)
     // The active tab of D24, byte for byte.
+    assert.equal(tokens['--tab-active'], tokens['--worktree-sidebar'], `${name} active tab`)
     assert.equal(tokens['--tab-active'], mix('#2a2a2a', hex, 0.3), `${name} active tab unchanged`)
+    assert.ok(contrast(tokens['--tab-active'], '#ffffff') > contrast(hex, '#ffffff'), `${name} active tab darker than inactive`)
     lowest = Math.min(lowest, contrast(tokens['--tab-active'], tokens['--tab-inactive']))
   }
-  // The floor is the lowest value of the 68 colors (Indigo, 1.47), rounded down.
+  assert.equal(count, WHITE_TEXT, 'the 8 presets and the library colors with white tab text')
+  // The floor is the lowest value of these colors (Indigo, 1.47), rounded down.
   assert.ok(lowest >= ACTIVE_TAB_MIN_FILL_CONTRAST && lowest - ACTIVE_TAB_MIN_FILL_CONTRAST < 0.01, `lowest ${lowest}`)
+})
+
+test('dark: a library color that cannot keep white tab text gets black text and a lighter shade as active tab (D38)', () => {
+  let count = 0
+  for (const [name, hex] of windowColors()) {
+    if (contrast(hex, '#ffffff') >= 4.5) {
+      continue
+    }
+    count += 1
+    const tokens = tokensOf(hex)
+    const tab = tokens['--tab-active']
+    assert.equal(tokens['--tab-active-foreground'], '#000000', `${name} black text`)
+    assert.equal(tokens['--tab-active-indicator'], '#000000', `${name} black line`)
+    assert.ok(toOklch(tab)[0] > toOklch(hex)[0], `${name} ${tab} lighter than ${hex}`)
+    // A shade of the color: some step of the way to white, the first one that reaches the floor.
+    const step = Array.from({ length: 100 }, (_, index) => index + 1).find((p) => mix(hex, '#ffffff', p / 100) === tab)
+    assert.ok(step !== undefined, `${name} ${tab} is a shade of ${hex}`)
+    assert.ok(contrast(mix(hex, '#ffffff', (step - 1) / 100), hex) < ACTIVE_TAB_MIN_FILL_CONTRAST, `${name} no lighter than needed`)
+  }
+  assert.equal(count, PRESETS.length + LIBRARY.length - WHITE_TEXT)
+})
+
+test('dark and light: each step of a fade between two colors keeps every checked pair at 4.5 (D36, D38)', () => {
+  const steps = [0.2, 0.4, 0.6, 0.8]
+  for (const mode of ['dark', 'light'] as const) {
+    const themes = windowColors().map(([name, hex]) => ({ name, theme: appearanceOf(hex, mode) }))
+    for (const from of themes) {
+      for (const to of themes) {
+        for (const ratio of from === to ? [] : steps) {
+          const tokens = parseTokens(blendAppearance(from.theme, to.theme, ratio))
+          for (const [surface, text] of CHECKED_PAIRS) {
+            if (contrast(tokens[surface], tokens[text]) < 4.5) {
+              assert.fail(`${mode}: ${from.name} to ${to.name} at ${ratio}: ${surface} ${tokens[surface]} ${text} ${tokens[text]}`)
+            }
+          }
+        }
+      }
+    }
+  }
 })
 
 test('dark: a dark color gets a distinct active tab of the same hue, readable text and line, every checked pair (D29)', () => {
@@ -322,24 +410,50 @@ test('dark: a dark color gets a distinct active tab of the same hue, readable te
   }
 })
 
-test('calmOf moves a color saved by Tint 1.0.0 to its color now, else undefined (D20)', () => {
+test('calmOf moves a color saved by Tint 1.0.0 to its official color, else undefined (D20, D38)', () => {
   assert.equal(V1_APPLIED.size, 60)
-  assert.deepEqual([...V1_APPLIED.keys()], LIBRARY.map(fullName))
   const lights = new Set(LIBRARY.map((color) => color.light))
-  for (const color of windowLibrary()) {
-    const old = V1_APPLIED.get(fullName(color))!
+  for (const [name, old] of V1_APPLIED) {
+    const color = windowLibrary().find((entry) => fullName(entry) === name)
     // An old applied color is no light value, preset or applied color of another library color.
     assert.ok(!lights.has(old) && !PRESETS.some((preset) => preset.hex === old), old)
     assert.ok(windowLibrary().every((other) => other === color || other.applied !== old), old)
-    assert.equal(calmOf(old), old === color.applied ? undefined : color.applied, fullName(color))
+    // A color that left the library stays as it is.
+    assert.equal(color === undefined, LEFT.includes(name), name)
+    assert.equal(calmOf(old), !color || old === color.applied ? undefined : color.applied, name)
+  }
+  for (const color of windowLibrary()) {
     assert.equal(calmOf(color.applied), undefined, fullName(color))
   }
-  assert.equal(calmOf('#8737ed'), windowLibrary()[0].applied)
+  assert.equal(calmOf('#8737ed'), '#8839ef')
+  assert.equal(calmOf('#286983'), undefined, 'Rosé Pine Pine left the library')
   assert.equal(calmOf('#320d9e'), '#44419a')
   assert.equal(calmOf('#9b1c31'), '#8b2b42')
   assert.equal(calmOf('#7b2fa8'), '#753c86')
   assert.equal(calmOf('#ff6600'), undefined)
   assert.equal(calmOf('#44419a'), undefined)
+})
+
+test('officialOf moves a color saved by Tint 1.1.0 to 1.3.0 to its official color, else undefined (D38)', () => {
+  assert.deepEqual([...CALM_APPLIED.keys()], [...V1_APPLIED.keys()])
+  const lights = new Set(LIBRARY.map((color) => color.light))
+  for (const [name, old] of CALM_APPLIED) {
+    const color = windowLibrary().find((entry) => fullName(entry) === name)
+    // A calm color names one library color only, so the move cannot pick the wrong one.
+    assert.equal([...CALM_APPLIED.values()].filter((hex) => hex === old).length, 1, old)
+    assert.ok(!lights.has(old) && !PRESETS.some((preset) => preset.hex === old), old)
+    assert.ok(windowLibrary().every((other) => other === color || other.applied !== old), old)
+    assert.equal(officialOf(old), !color || old === color.applied ? undefined : color.applied, name)
+  }
+  for (const color of windowLibrary()) {
+    assert.equal(officialOf(color.applied), undefined, fullName(color))
+  }
+  assert.equal(officialOf('#6c50a3'), '#8839ef')
+  assert.equal(officialOf('#356c7a'), '#88c0d0', 'Nord Frost')
+  assert.equal(officialOf('#624c83'), undefined, 'Kanagawa Oni Violet has the same color now')
+  assert.equal(officialOf('#9b414c'), undefined, 'Nord Red left the library')
+  assert.equal(officialOf('#ff6600'), undefined)
+  assert.equal(officialOf('#44419a'), undefined)
 })
 
 test('light: every preset and library color passes every checked pair, a white active tab and a line at 4 (D26, D30)', () => {
@@ -375,9 +489,12 @@ test('light: every preset and library color passes every checked pair, a white a
     assert.ok(contrast(tokens['--tab-active-indicator'], tokens['--tab-active']) >= 3, `${name} line at 3`)
     assert.ok(toOklch(tokens['--tab-active'])[0] > toOklch(tokens['--tab-inactive'])[0], `${name} active tab lighter`)
     assert.ok(contrast(tokens['--tab-active-indicator'], tokens['--tab-active']) >= LIGHT_MIN_INDICATOR_CONTRAST, `${name} line`)
-    // The line is the color, or the color darkened just enough to keep 4 (Rosé Pine Rose, Gold).
-    if (contrast(hex, tokens['--tab-active']) >= LIGHT_MIN_INDICATOR_CONTRAST) {
-      assert.equal(tokens['--tab-active-indicator'], hex, `${name} line is the color`)
+    // The deep color is the color, or its calm shade when the color is too pale for the light
+    // surface (D26); the line is the deep color, or darkened just enough to keep 4.
+    const deep = contrast(hex, tokens['--worktree-sidebar']) >= 3 ? hex : frameColor(hex)
+    assert.equal(tokens['--split-divider-hover'], deep, `${name} deep color`)
+    if (contrast(deep, tokens['--tab-active']) >= LIGHT_MIN_INDICATOR_CONTRAST) {
+      assert.equal(tokens['--tab-active-indicator'], deep, `${name} line is the deep color`)
     } else {
       assert.ok(contrast(tokens['--tab-active-indicator'], tokens['--tab-active']) < 4.3, `${name} line just darker`)
     }
@@ -411,7 +528,7 @@ test('light: the frame is lightFrameColor of the applied color, or a tuned light
 })
 
 test('light: a tuned library color after one Lighten or Darken keeps the hue and chroma of its tuned frame (D31)', () => {
-  for (const name of ['Tokyo Night Cyan', 'Nord Frost', 'Rosé Pine Rose']) {
+  for (const name of ['One Dark Cyan', 'Rosé Pine Love', 'Everforest Red']) {
     const color = windowLibrary().find((entry) => fullName(entry) === name)
     assert.ok(color?.lightFrame, `${name} has a tuned light frame`)
     const [, tunedChroma, tunedHue] = toOklch(color.lightFrame)
@@ -440,8 +557,7 @@ test('light: a tuned library color after one Lighten or Darken keeps the hue and
 })
 
 test('light: a color with no origin, or an untuned origin, gets the computed light frame (D26, D31)', () => {
-  const cyan = windowLibrary().find((entry) => fullName(entry) === 'Tokyo Night Cyan')
-  assert.ok(cyan)
+  const cyan = named('One Dark Cyan')
   const stepped = adjustLightness(cyan.applied, LIGHTNESS_STEP)
   assert.equal(lightFrameOf(stepped), lightFrameColor(stepped))
   assert.equal(lightFrameOf(stepped, null), lightFrameColor(stepped))
@@ -469,13 +585,8 @@ test('light: every two library colors and presets get pale frames at least LIGHT
       assert.ok(distance >= LIGHT_FRAME_MIN_DISTANCE, `${nameA} ${frameA} and ${nameB} ${frameB} distance ${distance}`)
     }
   }
-  // The two pairs that shared one frame before D32.
-  const frameOf = (name: string): string => {
-    const color = windowLibrary().find((entry) => fullName(entry) === name)
-    assert.ok(color, name)
-    return lightFrameOf(color.applied)
-  }
-  assert.notEqual(frameOf('Catppuccin Red'), frameOf('Solarized Red'))
-  assert.notEqual(frameOf('Tokyo Night Orange'), frameOf('Kanagawa Surimi Orange'))
+  assert.equal(LIGHT_FRAME_MIN_DISTANCE, 0.012)
+  // A pair that shared one frame before D32 (Kanagawa Surimi Orange of the other pair left).
+  assert.notEqual(lightFrameOf(named('Catppuccin Red').applied), lightFrameOf(named('Solarized Red').applied))
   assert.equal(oklabDistance('#f6c3c2', '#f6c3c2'), 0)
 })

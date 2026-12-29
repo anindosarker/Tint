@@ -1,7 +1,7 @@
 // Runs src/worker.ts's activate(orca) over a mock host that answers the appearance calls.
 import { assert, hostError, mockHost, mountWorker, test } from 'orca/testing'
-import { DEFAULT_FAVORITES, PRESETS, adjustLightness, contrast, frameColor, lightFrameColor, mix, oklabDistance, readableOn } from './colors'
-import { V1_APPLIED, appearanceOf, fullName, lightFrameOf, windowLibrary } from './palettes'
+import { DEFAULT_FAVORITES, PRESETS, adjustLightness, contrast, lightFrameColor, mix, oklabDistance, readableOn } from './colors'
+import { CALM_APPLIED, V1_APPLIED, appearanceOf, fullName, lightFrameOf, windowLibrary } from './palettes'
 import {
   INITIAL,
   MODE_WATCH,
@@ -43,7 +43,7 @@ function setup(options: {
   module?: typeof main
   colors?: Record<string, string>
   favorites?: unknown[]
-  /** Other storage keys, for example the move keys `deepColors` and `calmColors`. */
+  /** Other storage keys, for example the move keys `deepColors`, `calmColors` and `officialColors`. */
   keys?: Record<string, unknown>
   initial?: Context | null
   failApply?: (attempt: number) => void
@@ -740,38 +740,38 @@ test('tint.set stores the typed hex value, applies it and posts the new state', 
   await finish(worker)
 })
 
-test('a library swatch applies the deep frame color; a favorite, a custom hex and Lighten apply as they are (D15)', async () => {
-  const mauve = frameColor('#8839ef')
+test('a library swatch applies the official palette color; a favorite, a custom hex and Lighten apply as they are (D15, D38)', async () => {
+  const mauve = '#8839ef'
   const favorites = [...DEFAULT_FAVORITES]
   favorites[0] = { name: 'Pale', hex: '#cba6f7' }
   const { host, mount } = setup({ initial: workspace('ws-a'), favorites })
   const { worker, after } = await mount()
-  // The panel sends the applied color of Catppuccin Mauve: frameColor(deep), named by the library.
+  // The panel sends the applied color of Catppuccin Mauve: its official deep value, named by the library.
   const library = await worker.request('tint.set', { hex: mauve })
   assert.equal(library.color, mauve)
   assert.equal(library.colorName, 'Catppuccin Mauve')
   let applies = darkApplies(after())
   assert.equal(tokensOf(applies[applies.length - 1])['--tab-bar'], mauve)
   assert.equal(lastStatus(host).text, '● Catppuccin Mauve')
-  // A favorite with a pale color (above the band) is applied unchanged.
+  // A favorite with a pale color is applied unchanged.
   assert.equal(await worker.command('tint.favorite.1'), 'Tint: orca-plugin-root is now Pale.')
   applies = darkApplies(after())
   assert.equal(tokensOf(applies[applies.length - 1])['--tab-bar'], '#cba6f7')
-  // A custom hex above the band is applied unchanged.
+  // A very pale custom hex is applied unchanged.
   const custom = await worker.request('tint.set', { hex: '#ffd0e0' })
   assert.equal(custom.color, '#ffd0e0')
   assert.deepEqual(host.data().storage.colors, { 'ws-a': '#ffd0e0' })
-  // Lighten from the frame color gives a color above the band, applied unchanged.
+  // Lighten gives a color that is no library color, applied unchanged.
   await worker.request('tint.set', { hex: mauve })
   const lighter = await worker.request('tint.lighten')
   assert.equal(lighter.color, adjustLightness(mauve, 0.1))
-  assert.ok(lighter.color !== frameColor(lighter.color!))
+  assert.equal(lighter.colorName, null)
   applies = darkApplies(after())
   assert.equal(tokensOf(applies[applies.length - 1])['--tab-bar'], lighter.color)
   await finish(worker)
 })
 
-test('a library light color saved before D15 moves to its applied deep color, saved once (D16)', async () => {
+test('a library light color saved before D15 moves to its official color, saved once (D16, D38)', async () => {
   const mauve = windowLibrary().find((color) => fullName(color) === 'Catppuccin Mauve')!
   assert.equal(mauve.light, '#cba6f7')
   assert.ok(mauve.applied !== mauve.light)
@@ -811,7 +811,7 @@ test('a saved favorite, preset, custom hex, applied or deep color is applied and
   await finish(worker)
 })
 
-test('a color saved by Tint 1.0.0 moves once to its calm color and keeps its name (D20)', async () => {
+test('a color saved by Tint 1.0.0 moves once to its official color and keeps its name (D20, D38)', async () => {
   const mauve = windowLibrary().find((color) => fullName(color) === 'Catppuccin Mauve')!
   const gold = windowLibrary().find((color) => fullName(color) === 'Rosé Pine Gold')!
   assert.equal(V1_APPLIED.get('Catppuccin Mauve'), '#8737ed')
@@ -823,6 +823,7 @@ test('a color saved by Tint 1.0.0 moves once to its calm color and keeps its nam
   const moved = { 'ws-a': mauve.applied, 'ws-b': gold.applied, 'ws-c': '#44419a', 'ws-d': '#8b2b42', 'ws-e': '#ff6600' }
   assert.deepEqual(host.data().storage.colors, moved)
   assert.equal(host.data().storage.calmColors, true)
+  assert.equal(host.data().storage.officialColors, true)
   const applies = darkApplies(host.calls)
   assert.equal(tokensOf(applies[applies.length - 1])['--tab-bar'], mauve.applied)
   assert.equal(lastStatus(host).text, '● Catppuccin Mauve')
@@ -841,6 +842,68 @@ test('a color saved by Tint 1.0.0 moves once to its calm color and keeps its nam
   const last = darkApplies(after())
   assert.equal(tokensOf(last[last.length - 1])['--tab-bar'], '#8737ed')
   await finish(worker)
+})
+
+test('a library color of Tint 1.0.0 or 1.3.0 moves once to the official color; a color that left and a favorite stay (D38)', async () => {
+  // Calm colors of Tint 1.1.0 to 1.3.0: Catppuccin Mauve, and Nord Red, which left the library.
+  assert.equal(CALM_APPLIED.get('Catppuccin Mauve'), '#6c50a3')
+  assert.equal(CALM_APPLIED.get('Nord Red'), '#9b414c')
+  // Colors of Tint 1.0.0: Rosé Pine Gold, and Rosé Pine Pine, which left the library.
+  assert.equal(V1_APPLIED.get('Rosé Pine Gold'), '#9c6200')
+  assert.equal(V1_APPLIED.get('Rosé Pine Pine'), '#286983')
+  const colors = {
+    'ws-a': '#6c50a3',
+    'ws-b': '#9b414c',
+    'ws-c': '#9c6200',
+    'ws-d': '#286983',
+    'ws-e': '#ff6600',
+    'ws-f': '#44419a',
+    'ws-g': '#624c83'
+  }
+  const moved = { ...colors, 'ws-a': '#8839ef', 'ws-c': '#ea9d34' }
+  const favorites = [...DEFAULT_FAVORITES]
+  favorites[0] = { name: 'Catppuccin Mauve', hex: '#6c50a3' }
+  favorites[1] = { name: 'Rosé Pine Gold', hex: '#9c6200' }
+  const colorSets = (calls: readonly { method: string; params: unknown }[]): number =>
+    calls.filter((call) => call.method === 'storage.set' && (call.params as { key?: string }).key === 'colors').length
+
+  const first = setup({ colors, favorites, initial: workspace('ws-a') })
+  const { worker, after } = await first.mount()
+  assert.deepEqual(first.host.data().storage.colors, moved)
+  assert.deepEqual(first.host.data().storage.favorites, favorites, 'the favorites stay (D25)')
+  assert.equal(first.host.data().storage.officialColors, true)
+  assert.equal(colorSets(first.host.calls), 1, 'the new map is saved once')
+  const applies = darkApplies(first.host.calls)
+  assert.equal(tokensOf(applies[applies.length - 1])['--tab-bar'], '#8839ef')
+  assert.equal(lastStatus(first.host).text, '● Catppuccin Mauve')
+  // After the move, an old calm color set by hand is applied and stored as it is.
+  await worker.request('tint.set', { hex: '#6c50a3' })
+  const last = darkApplies(after())
+  assert.equal(tokensOf(last[last.length - 1])['--tab-bar'], '#6c50a3')
+  const { colors: kept, favorites: keptFavorites, ...keys } = first.host.data().storage as Record<string, unknown>
+  assert.deepEqual(kept, { ...moved, 'ws-a': '#6c50a3' })
+  await finish(worker)
+
+  // A second start with the storage of the first moves nothing.
+  const second = setup({
+    colors: kept as Record<string, string>,
+    favorites: keptFavorites as unknown[],
+    keys,
+    initial: workspace('ws-a')
+  })
+  const other = await second.mount()
+  assert.deepEqual(second.host.data().storage.colors, kept)
+  assert.deepEqual(second.host.data().storage.favorites, favorites)
+  assert.equal(colorSets(second.host.calls), 0, 'the second start saves no colors')
+  const again = darkApplies(second.host.calls)
+  assert.equal(tokensOf(again[again.length - 1])['--tab-bar'], '#6c50a3')
+  await finish(other.worker)
+
+  // An install of 1.3.0 made the D16 and D20 moves already: the official move has a key of its own.
+  const calm = setup({ colors: { 'ws-a': '#6c50a3' }, keys: { deepColors: true, calmColors: true }, initial: workspace('ws-a') })
+  const third = await calm.mount()
+  assert.deepEqual(calm.host.data().storage.colors, { 'ws-a': '#8839ef' })
+  await finish(third.worker)
 })
 
 test('an unedited old preset favorite slot moves to the new preset hex; an edited slot keeps its value (D20)', async () => {
@@ -875,7 +938,7 @@ test('an unedited old preset favorite slot moves to the new preset hex; an edite
   await finish(other.worker)
 })
 
-test('every library color applied by tint.random keeps the frame color as --tab-bar', async () => {
+test('every library color applied by tint.random shows its official color as --tab-bar (D38)', async () => {
   const { host, mount } = setup({ colors: { 'ws-a': '#44419a' }, initial: workspace('ws-a') })
   const { worker, after } = await mount()
   for (let i = 0; i < 60; i += 1) {
@@ -883,8 +946,8 @@ test('every library color applied by tint.random keeps the frame color as --tab-
     const stored = (host.data().storage.colors as Record<string, string>)['ws-a']
     const picked = windowLibrary().find((color) => color.applied === stored)
     assert.ok(picked, stored)
-    // The applied color: a tuned `frame` (D20) or else the band color of `deep`.
-    assert.equal(stored, picked.applied)
+    // The official light theme value (D38); only Nord Yellow is darkened.
+    assert.equal(stored, fullName(picked) === 'Nord Yellow' ? '#e9c783' : picked.deep)
     const applies = darkApplies(after())
     assert.equal(tokensOf(applies[applies.length - 1])['--tab-bar'], stored)
     assert.equal(lastStatus(host).text, `● ${fullName(picked)}`)
@@ -1319,7 +1382,7 @@ function lightApplies(calls: readonly { method: string; params: unknown }[]): Ap
   return only<ApplyParams>(calls, 'appearance.apply').filter((params) => baseOf(params) === 'light')
 }
 
-const CYAN = windowLibrary().find((color) => fullName(color) === 'Tokyo Night Cyan')
+const CYAN = windowLibrary().find((color) => fullName(color) === 'One Dark Cyan')
 
 test('Lighten and Darken of a tuned library color keep its origin, and the light frame keeps its hue (D31)', async () => {
   assert.ok(CYAN?.lightFrame)
@@ -1641,7 +1704,7 @@ const drifted = (hex: string): string => mix(hex, '#000000', 0.04)
 function orcaWindow(colors: Record<string, string>, keys: Record<string, unknown> = {}) {
   const window = { mode: 'dark' as Mode, revision: 1, events: [] as Mode[] }
   const host = mockHost({
-    storage: { favorites: [...DEFAULT_FAVORITES], deepColors: true, calmColors: true, ...keys, colors } as unknown as Record<string, never>,
+    storage: { favorites: [...DEFAULT_FAVORITES], deepColors: true, calmColors: true, officialColors: true, ...keys, colors } as unknown as Record<string, never>,
     results: {
       'workspace.readContext': () => workspace('ws-a'),
       'commands.run': () => ({ ran: true }),

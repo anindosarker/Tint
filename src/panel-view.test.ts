@@ -1,6 +1,6 @@
 // Node tests of the Tint panel view: the markup for each state and what each press does.
 import { assert, test } from 'orca/testing'
-import { DEFAULT_FAVORITES, frameColor, type FavoriteSlot } from './colors'
+import { DEFAULT_FAVORITES, type FavoriteSlot } from './colors'
 import { PALETTES, windowLibrary } from './palettes'
 import {
   CSS,
@@ -106,9 +106,9 @@ test('the markup for Ocean shows the workspace, the swatch, 8 favorites and 60 l
     rows.map((row) => /palette">([^<]*)</.exec(row)?.[1]),
     PALETTES.map((name) => escapeHtml(name))
   )
-  // D15: each dot shows the frame color, frameColor(deep), with its accent (light) as the ring.
+  // D15, D38: each dot shows the window color, the official deep value, with its accent (light) as the ring.
   const mauve = windowLibrary()[0]
-  assert.equal(mauve.applied, frameColor('#8839ef'))
+  assert.equal(mauve.applied, '#8839ef')
   for (const [index, color] of windowLibrary().entries()) {
     const tag = dots[index]
     assert.match(tag, new RegExp(`data-swatch="${color.applied}"`))
@@ -125,7 +125,7 @@ test('the markup for Ocean shows the workspace, the swatch, 8 favorites and 60 l
   // The Tab stop of the grid is the tile of the workspace color.
   assert.match(withLabel(html, 'Favorite 2: Ocean #1a6e9c'), /tabindex="0"/)
   assert.match(withLabel(html, 'Favorite 1: Indigo #44419a'), /tabindex="-1"/)
-  assert.match(withLabel(html, `Catppuccin Mauve ${frameColor('#8839ef')}`), /tabindex="0"/)
+  assert.match(withLabel(html, 'Catppuccin Mauve #8839ef'), /tabindex="0"/)
   assert.ok(!controls(html).some(isDisabled), 'every control works')
 })
 
@@ -137,7 +137,7 @@ test('a library color of the workspace has the ring and aria-current, and is the
   assert.match(tag, /class="dot ring"/)
   assert.match(tag, /aria-current="true"/)
   assert.match(tag, /tabindex="0"/)
-  assert.match(withLabel(html, `Catppuccin Mauve ${frameColor('#8839ef')}`), /tabindex="-1"/)
+  assert.match(withLabel(html, 'Catppuccin Mauve #8839ef'), /tabindex="-1"/)
   assert.equal(controls(html).filter((item) => item.includes('aria-current')).length, 1)
   // No favorite has the color: the first tile is the Tab stop.
   assert.match(withLabel(html, 'Favorite 1: Indigo #44419a'), /tabindex="0"/)
@@ -169,10 +169,10 @@ test('a favorite whose name is its hex shows the hex once', () => {
 test('each press sends its request', () => {
   const state = view(OCEAN)
   assert.deepEqual(press(state, { type: 'tile', slot: 3 }).request, { name: 'tint.set', input: { hex: '#2b6a3a' } })
-  // A library swatch sends the color Tint applies: frameColor(deep), not the accent.
+  // A library swatch sends the color Tint applies: the official deep value, not the accent.
   assert.deepEqual(press(state, { type: 'library', index: 0 }).request, {
     name: 'tint.set',
-    input: { hex: frameColor('#8839ef') }
+    input: { hex: '#8839ef' }
   })
   assert.deepEqual(press(state, { type: 'random' }).request, { name: 'tint.random' })
   assert.deepEqual(press(state, { type: 'darken' }).request, { name: 'tint.darken' })

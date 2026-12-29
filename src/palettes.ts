@@ -1,9 +1,9 @@
 // The color library: named colors from popular editor palettes, with the hex values of each
 // palette's official source. `Tint: Random color` picks from it, and the panel shows it by palette.
 // Each color has two variants (D15): `light`, the accent of the palette's dark theme, and `deep`,
-// the same accent of the palette's light theme. The window gets the official `deep` value as it is;
-// only a color too pale for the window is darkened (HSL lightness, hue and saturation kept) until it
-// fits the frame. No two colors of the library are near twins (`LIBRARY_MIN_DISTANCE`).
+// the same accent of the palette's light theme. The window gets the official `deep` value as it is
+// (D38); only a color too pale for the window is darkened (HSL lightness, hue and saturation kept)
+// until it fits the frame. No two colors of the library are near twins (`LIBRARY_MIN_DISTANCE`).
 import {
   adjustLightness,
   contrast,
@@ -14,7 +14,6 @@ import {
   presetOf,
   readableOn,
   steppedLightFrameColor,
-  toHex,
   type FavoriteSlot
 } from './colors'
 import { buildAppearance, type Appearance, type Mode } from './theme'
@@ -55,8 +54,8 @@ export const PALETTES = [
 const oneSet = (palette: string, name: string, hex: string): LibraryColor => ({ palette, name, light: hex, deep: hex })
 
 /**
- * The least OKLab distance between the applied colors of every two library colors, so that two
- * workspaces do not look the same.
+ * The least OKLab distance between the applied colors of every two library colors (D38), so that
+ * two workspaces do not look the same.
  */
 export const LIBRARY_MIN_DISTANCE = 0.03
 
@@ -339,7 +338,7 @@ export const V1_APPLIED: ReadonlyMap<string, string> = new Map([
 ])
 
 /**
- * The color a hex saved by Tint 1.0.0 moves to now (D20), or undefined when it stays: the
+ * The color a hex saved by Tint 1.0.0 moves to now (D20, D38), or undefined when it stays: the
  * applied color of 1.0.0 of a library color moves to its applied color now (D16 follows the new
  * values), and an old preset hex moves to the new hex of that preset. A color that left the library
  * stays as it is.
@@ -421,8 +420,8 @@ export const CALM_APPLIED: ReadonlyMap<string, string> = new Map([
 ])
 
 /**
- * The official palette color that a calm library color saved by Tint 1.1.0 to 1.3.0 moves to, or
- * undefined when it stays: a color that is the same now, or one that left the library.
+ * The official palette color that a calm library color saved by Tint 1.1.0 to 1.3.0 moves to
+ * (D38), or undefined when it stays: a color that is the same now, or one that left the library.
  */
 export function officialOf(hex: string): string | undefined {
   const library = windowLibrary().find((color) => CALM_APPLIED.get(fullName(color)) === hex)
@@ -436,26 +435,6 @@ export function randomLibraryColor(
 ): WindowLibraryColor {
   const choices = windowLibrary().filter((color) => !isOf(color, exceptHex))
   return choices[Math.min(choices.length - 1, Math.floor(random() * choices.length))]
-}
-
-/** How many random hex values `randomColor` tries before it takes a library color. */
-const RANDOM_TRIES = 10
-
-/**
- * The color of `Tint: Random color`: half the time a library color, half the time any color at all,
- * as the Peacock extension gives, darkened when its text would not be readable. Never `exceptHex`.
- */
-export function randomColor(exceptHex?: string | null, random: () => number = Math.random): string {
-  if (random() >= 0.5) {
-    for (let attempt = 0; attempt < RANDOM_TRIES; attempt += 1) {
-      const channel = (): number => Math.floor(random() * 256)
-      const hex = windowColor(toHex([channel(), channel(), channel()]))
-      if (hex !== exceptHex) {
-        return hex
-      }
-    }
-  }
-  return randomLibraryColor(exceptHex, random).applied
 }
 
 /** The name of `hex`: a favorite's name, a preset name, a library name (`Dracula Purple`), or null. */

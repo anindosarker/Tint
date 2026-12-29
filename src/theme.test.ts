@@ -203,15 +203,31 @@ test('the active tab is the dark tinted frame surface with white text and a ligh
   assert.ok(contrast(navy['--tab-active-indicator'], navy['--tab-active']) >= 3)
 })
 
-test('a pale color that cannot keep white text keeps the old active tab (D22), and every pair passes', () => {
-  for (const color of ['#ffff00', '#cba6f7', '#ffffff']) {
+test('a very pale color, with no lighter shade that shows, keeps the old active tab (D22), and every pair passes', () => {
+  for (const color of ['#ffff00', '#ffffff']) {
     const tokens = tokensOf(buildAppearance(color).app)
     assert.equal(tokens['--tab-active-foreground'], '#000000', color)
     assert.equal(tokens['--tab-active-indicator'], '#000000', color)
-    assert.notEqual(tokens['--tab-active'], tokens['--background'], color)
-    assert.notEqual(tokens['--tab-active'], tokens['--worktree-sidebar'], color)
+    // The color mixed 15% toward its black text.
+    assert.equal(tokens['--tab-active'], mix(color, '#000000', 0.15), color)
     assert.ok(contrast(tokens['--tab-inactive'], tokens['--tab-active-foreground']) >= 4.5, color)
     assert.ok(contrast(tokens['--tab-active'], tokens['--tab-active-foreground']) >= 4.5, color)
+  }
+})
+
+test('a color that cannot keep white text gets black text on a lighter active tab at the D29 floor (D38)', () => {
+  for (const [color, tab] of [
+    ['#cba6f7', '#e6d4fb'],
+    ['#777777', '#949494'],
+    ['#fe640b', '#fe9f68']
+  ]) {
+    const tokens = tokensOf(buildAppearance(color).app)
+    assert.equal(tokens['--tab-active'], tab, color)
+    assert.equal(tokens['--tab-active-foreground'], '#000000', color)
+    assert.equal(tokens['--tab-active-indicator'], '#000000', color)
+    assert.ok(contrast(tab, tokens['--tab-inactive']) >= ACTIVE_TAB_MIN_FILL_CONTRAST, `${color} fill contrast`)
+    assert.ok(contrast(tab, '#ffffff') < contrast(color, '#ffffff'), `${color} lighter than the inactive tab`)
+    assert.ok(contrast(color, '#000000') >= 4.5 && contrast(tab, '#000000') >= 4.5, `${color} readable text`)
   }
 })
 
@@ -234,7 +250,8 @@ function hashOf(text: string): string {
 
 /**
  * The hash of `app + '\n' + terminal` of the dark output before D26 (commit 68e2cd8), for no
- * color, the 8 presets, the applied color of each of the 60 library colors and 7 custom colors.
+ * color, the 8 presets, the calm color Tint 1.1.0 to 1.3.0 applied for each of its 60 library colors,
+ * and 7 custom colors. Two custom colors have the hash of D38: only their active tab changed.
  */
 const DARK_BEFORE: readonly (readonly [string, string])[] = [
   ['none', '1d1c30d5e3a3e7'], // none
@@ -307,9 +324,9 @@ const DARK_BEFORE: readonly (readonly [string, string])[] = [
   ['#546c32', '1901ffacd16787'], // Kanagawa Autumn Green
   ['#944e00', '103eb072f7ade8'], // Kanagawa Surimi Orange
   ['#ffff00', '170f91ce1cbecf'], // custom
-  ['#cba6f7', '1f509d27bf264d'], // custom
+  ['#cba6f7', '1be88db4794736'], // custom, D38 active tab
   ['#ffffff', '0f8e9504aaf2ac'], // custom
-  ['#777777', '16b43aa5ab99cf'], // custom
+  ['#777777', '1cc96811f9cc42'], // custom, D38 active tab
   ['#000000', '077725a1a605a2'], // custom, D29 active tab
   ['#000080', '0ba40b311d6543'], // custom, D29 active tab
   ['#123456', '05fb0179a3176d'], // custom, D29 active tab
@@ -458,8 +475,13 @@ test('blendAppearance mixes each changed token in OKLCH, keeps the rest and is e
     assert.equal(mid.base, mode)
     assert.deepEqual(Object.keys(mid.tokens), Object.keys(b.tokens))
     let changed = 0
+    // Dark: Indigo has white tab text and #ff6600 black, so the tab texts and the active tab leave
+    // the mix to stay readable (the next test).
+    const moved = mode === 'dark' ? ['--tab-inactive-foreground', '--tab-active-foreground', '--tab-active'] : []
     for (const [name, value] of Object.entries(b.tokens)) {
-      assert.equal(mid.tokens[name], mixOklch(a.tokens[name], value, 0.5), `${mode} ${name}`)
+      if (!moved.includes(name)) {
+        assert.equal(mid.tokens[name], mixOklch(a.tokens[name], value, 0.5), `${mode} ${name}`)
+      }
       assert.match(mid.tokens[name], /^#[0-9a-f]{6}$/)
       changed += a.tokens[name] === value ? 0 : 1
     }
@@ -469,4 +491,30 @@ test('blendAppearance mixes each changed token in OKLCH, keeps the rest and is e
   const dark = buildAppearance('#44419a', 'dark')
   const light = buildAppearance('#ff6600', 'light')
   assert.equal(blendAppearance(dark, light, 0.5), light)
+})
+
+test('blendAppearance keeps each tab text readable on the way from white to black text, so Orca drops none (D38)', () => {
+  const pairs = [
+    ['--tab-inactive', '--tab-inactive-foreground'],
+    ['--tab-inactive', '--tab-active-foreground'],
+    ['--tab-active', '--tab-active-foreground'],
+    ['--worktree-sidebar-active', '--worktree-sidebar-foreground']
+  ]
+  const [white, black] = [buildAppearance('#8839ef'), buildAppearance('#fe640b')]
+  for (const [from, to] of [[white, black], [black, white]]) {
+    for (let percent = 5; percent < 100; percent += 5) {
+      const tokens = tokensOf(blendAppearance(from, to, percent / 100).app)
+      for (const [surface, text] of pairs) {
+        assert.ok(contrast(tokens[surface], tokens[text]) >= 4.5, `${percent}% ${surface} ${tokens[surface]} ${text} ${tokens[text]}`)
+      }
+      // The frame itself is still the plain mix.
+      assert.equal(tokens['--tab-bar'], mixOklch(tokensOf(from.app)['--tab-bar'], tokensOf(to.app)['--tab-bar'], percent / 100))
+    }
+  }
+  // A fade between two colors with white text that needs no help is the plain mix.
+  const [indigo, ocean] = [buildAppearance('#44419a'), buildAppearance('#1a6e9c')]
+  const half = tokensOf(blendAppearance(indigo, ocean, 0.5).app)
+  for (const [name, value] of Object.entries(tokensOf(ocean.app))) {
+    assert.equal(half[name], mixOklch(tokensOf(indigo.app)[name], value, 0.5), name)
+  }
 })

@@ -20,9 +20,10 @@ import {
   calmOf,
   colorNameOf,
   favoriteNameOf,
+  fullName,
   officialOf,
   originOf,
-  randomColor
+  randomLibraryColor
 } from './palettes'
 import type { TintState } from './protocol'
 import { blendAppearance, type Appearance, type Mode } from './theme'
@@ -43,7 +44,7 @@ const MOVED_KEY = 'deepColors'
  * an install that already made the D16 move.
  */
 const CALM_KEY = 'calmColors'
-/** True once the calm library colors of Tint 1.1.0 to 1.3.0 moved to the official palette colors. */
+/** True once the calm library colors of Tint 1.1.0 to 1.3.0 moved to the official palette colors (D38). */
 const OFFICIAL_KEY = 'officialColors'
 /** The light or dark mode Tint believes the user wants (D27); `dark` when unset. */
 const MODE_KEY = 'mode'
@@ -155,7 +156,7 @@ function errorText(error: unknown): string {
  * The saved colors; a value that is not a hex color is left out. Until the colors moved (D16),
  * a library `light` value saved before D15 reads as the applied color of that library color.
  * Until the calm move (D20), a color saved by Tint 1.0.0 reads as its color now (`calmOf`). Until
- * the official move, a calm library color reads as its official palette color (`officialOf`).
+ * the official move (D38), a calm library color reads as its official palette color (`officialOf`).
  */
 async function readColors(orca: OrcaWorkerApi): Promise<Colors> {
   const value = await orca.storage.get(COLORS_KEY)
@@ -229,7 +230,7 @@ async function moveCalmColors(orca: OrcaWorkerApi): Promise<void> {
 }
 
 /**
- * Moves the calm library colors saved by Tint 1.1.0 to 1.3.0 to the official palette colors, once.
+ * Moves the calm library colors saved by Tint 1.1.0 to 1.3.0 to the official palette colors, once (D38).
  * The favorites keep their values, as a slot is the user's own color (D25).
  */
 async function moveOfficialColors(orca: OrcaWorkerApi): Promise<void> {
@@ -770,7 +771,8 @@ export function start(orca: OrcaWorkerApi, fadeSteps: number): void {
   }
 
   // On first start the favorites are the 8 presets. A library `light` color saved before D15
-  // moves to its deep frame color (D16); a color saved by Tint 1.0.0 moves to its calm color (D20).
+  // moves to the applied color of its name (D16); so does a library color saved by Tint 1.0.0 (D20) or
+  // by Tint 1.1.0 to 1.3.0 (D38).
   void serial(async () => {
     try {
       await moveLightColors(orca)
@@ -845,7 +847,12 @@ export function start(orca: OrcaWorkerApi, fadeSteps: number): void {
       return favorite ? setHex(favorite.hex, favorite.name)(active) : same(`Tint: favorite ${slot} is empty.`)
     }
 
-  const random: Change = async (active) => setHex(randomColor((await readColors(orca))[active.id]))(active)
+  const random: Change = async (active) => {
+    const colors = await readColors(orca)
+    const color = randomLibraryColor(colors[active.id])
+    await writeColor(orca, active.id, color.applied, colors)
+    return done(`Tint: ${active.name} is now ${fullName(color)}.`)
+  }
 
   const randomFavorite: Change = async (active) => {
     const present = (await readColors(orca))[active.id]

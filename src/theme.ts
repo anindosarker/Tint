@@ -33,8 +33,9 @@ const MIN_INDICATOR_CONTRAST = 3
 const ACTIVE_TAB_FOREGROUND = '#ffffff'
 /**
  * The lowest fill contrast of the dark active tab against the inactive tab (D29): the lowest
- * value of the 68 preset and library colors (Indigo `#44419a`, 1.47), rounded down so each of
- * them keeps its active tab.
+ * value of the presets and the library colors with white tab text (Indigo `#44419a`, 1.47),
+ * rounded down so each of them keeps its active tab. A color with black tab text gets a lighter
+ * active tab that reaches it (D38).
  */
 export const ACTIVE_TAB_MIN_FILL_CONTRAST = 1.46
 
@@ -158,9 +159,9 @@ function frameTokens(color: string): Record<string, string> {
 
 /**
  * The dark active tab fill (D29): the frame surface `surface` when its contrast against the
- * inactive tab `color` is at least `ACTIVE_TAB_MIN_FILL_CONTRAST` (every preset and library
- * color). Else a darker shade of the same hue, `surface` mixed toward the pane color 1% at a time
- * until it reaches the floor; when even the pane color does not, a lighter shade, `surface` mixed
+ * inactive tab `color` is at least `ACTIVE_TAB_MIN_FILL_CONTRAST` (every preset, and every library
+ * color with white tab text). Else a darker shade of the same hue, `surface` mixed toward the pane
+ * color 1% at a time until it reaches the floor; when even the pane color does not, a lighter shade, `surface` mixed
  * toward the color lightened 50%, until it reaches the floor and keeps the white text at 4.5.
  */
 function distinctActiveTab(color: string, surface: string): string {
@@ -184,7 +185,10 @@ function distinctActiveTab(color: string, surface: string): string {
   return surface
 }
 
-/** The first shade of `color` toward white that `ACTIVE_TAB_MIN_FILL_CONTRAST` tells apart, or null. */
+/**
+ * The active tab of a color with black tab text (D38): the first shade of `color` toward white that
+ * reaches `ACTIVE_TAB_MIN_FILL_CONTRAST` against it, or null when the color is too pale for one.
+ */
 function lighterActiveTab(color: string): string | null {
   for (let p = 1; p <= 100; p += 1) {
     const lighter = mix(color, '#ffffff', p / 100)
@@ -202,9 +206,9 @@ function lighterActiveTab(color: string): string | null {
  * to the inactive tab, D29), and a line in a light shade of the color (40% toward white,
  * more until it keeps 3 to 1 against the tab). Orca also checks the active tab text on the
  * inactive tab, so a color that cannot keep white text at 4.5 gets black text and line on a
- * lighter shade of the color, as far from the inactive tab as D29 asks. A color too pale for that
- * keeps the old active tab (D22): the color mixed 15% toward its text (moved back until the text is
- * readable).
+ * lighter shade of the color, as far from the inactive tab as D29 asks (D38). A color too pale for
+ * that keeps the old active tab (D22): the color mixed 15% toward its text (moved back until the
+ * text is readable).
  */
 function activeTabTokens(color: string, ink: string, surface: string): Record<string, string> {
   if (contrast(color, ACTIVE_TAB_FOREGROUND) >= MIN_CONTRAST) {
@@ -353,8 +357,8 @@ export const LIGHT_ACTIVE_BORDER_MIX = 0.6
  * - tab bar and inactive tabs: `frame`, with dark text (black mixed 70% over it, more until 4.5);
  * - frame surface (sidebar, status bar, left top row): `frame` mixed 55% over white, a lighter
  *   tinted shade, walked toward white until the sidebar and status bar text stay readable;
- * - deep color: the workspace color when it keeps 3 to 1 on that surface (every preset and
- *   library color does), else `frameColor(color)`, the same hue at OKLCH lightness 0.40 to 0.50;
+ * - deep color: the workspace color when it keeps 3 to 1 on that surface (every preset
+ *   does), else `frameColor(color)`, the same hue at OKLCH lightness 0.40 to 0.50;
  * - active tab: the white of the center pane with the dark foreground, so the active tab and the
  *   pane read as one surface and it stands out from the pale inactive tabs (D30); its line is
  *   the deep color, darker until 4 to 1;
@@ -420,9 +424,36 @@ export function buildAppearance(color: string | null, mode: Mode = 'dark', light
 type AppTheme = { schemaVersion: number; base: string; tokens: Record<string, string> }
 
 /**
+ * The mixed `tokens` of a fade step with each text Orca checks readable, because Orca drops a text
+ * and its surface below 4.5, and the tab would flash in Orca's own colors. A fade between a color
+ * with white tab text and one with black tab text (D38) passes grey text on a mid color: the tab
+ * texts then move toward the black or white that reads on the inactive tab, and a surface that this
+ * text does not fit moves toward the surface it does.
+ */
+function readableStep(tokens: Record<string, string>): Record<string, string> {
+  const inactive = tokens['--tab-inactive']
+  const card = tokens['--worktree-sidebar-active']
+  if (!inactive || !card) {
+    return tokens
+  }
+  const ink = readableOn(inactive)
+  const text = readableMix(tokens['--tab-active-foreground'], ink, 0, 100, [[inactive, MIN_CONTRAST]])
+  return {
+    ...tokens,
+    '--tab-inactive-foreground': readableMix(tokens['--tab-inactive-foreground'], ink, 0, 100, [[inactive, MIN_CONTRAST]]),
+    '--tab-active-foreground': text,
+    '--tab-active': readableMix(tokens['--tab-active'], inactive, 0, 100, [[text, MIN_CONTRAST]]),
+    '--worktree-sidebar-active': readableMix(card, tokens['--worktree-sidebar'], 0, 100, [
+      [tokens['--worktree-sidebar-foreground'], MIN_CONTRAST]
+    ])
+  }
+}
+
+/**
  * An in-between theme of a fade (D36): each app token of `to` moved `ratio` (0 to 1) of the way
  * from its value in `from`, mixed in OKLCH; a token only one side has or that is not a hex color
- * takes the value of `to`, and the terminal theme is `to`'s. At 1 or above, or when the two
+ * takes the value of `to`, and the terminal theme is `to`'s. A text that would be hard to read on
+ * the way moves until Orca keeps it (`readableStep`). At 1 or above, or when the two
  * themes are not of the same mode, it is `to` exactly.
  */
 export function blendAppearance(from: Appearance, to: Appearance, ratio: number): Appearance {
@@ -442,5 +473,5 @@ export function blendAppearance(from: Appearance, to: Appearance, ratio: number)
         ? mixOklch(start, value, ratio)
         : value
   }
-  return { app: JSON.stringify({ ...next, tokens }), terminal: to.terminal }
+  return { app: JSON.stringify({ ...next, tokens: readableStep(tokens) }), terminal: to.terminal }
 }
