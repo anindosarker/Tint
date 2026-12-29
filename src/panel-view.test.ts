@@ -1,5 +1,6 @@
 // Node tests of the Tint panel view: the markup for each state and what each press does.
 import { assert, test } from 'orca/testing'
+import manifest from '../orca-plugin.json' with { type: 'json' }
 import { DEFAULT_FAVORITES, type FavoriteSlot } from './colors'
 import { PALETTES, windowLibrary } from './palettes'
 import {
@@ -7,6 +8,7 @@ import {
   INITIAL,
   INVALID_HEX,
   MODE_WATCH,
+  SHORTCUTS,
   THEME_SETTLE_MS,
   answered,
   centerOf,
@@ -14,6 +16,7 @@ import {
   escapeHtml,
   failed,
   keptElements,
+  keysOf,
   markup,
   modeAnswered,
   modeSent,
@@ -29,6 +32,8 @@ import {
   schemeOf,
   themeSeen,
   tintChanged,
+  tipMarkup,
+  tipPosition,
   topCenter,
   withTint,
   type Action,
@@ -696,11 +701,11 @@ test('D35: Darken and Lighten have no moon or sun icon, keep their tooltips and 
 
 test('D35: the light and dark button shows the mode it switches to and sends tint.toggleMode', () => {
   const light = buttonOf(markup(view({ ...OCEAN, mode: 'light' })), 'toggleMode')
-  assert.match(light, /aria-label="Switch to dark mode" title="Switch to dark mode"/)
+  assert.match(light, /aria-label="Switch to dark mode" data-tip="Switch to dark mode"/)
   assert.ok(light.includes(MOON), 'a moon in light mode')
   assert.ok(!light.includes(SUN_RAY))
   const dark = buttonOf(markup(view(OCEAN)), 'toggleMode')
-  assert.match(dark, /aria-label="Switch to light mode" title="Switch to light mode"/)
+  assert.match(dark, /aria-label="Switch to light mode" data-tip="Switch to light mode"/)
   assert.ok(dark.includes(SUN_RAY), 'a sun in dark mode')
   assert.ok(!dark.includes(MOON))
   for (const tint of [OCEAN, NO_COLOR, NO_WORKSPACE, { ...NO_WORKSPACE, mode: 'light' as const }]) {
@@ -926,4 +931,88 @@ test('D37: the CSS has the circle mask, the icon turn, the press and the dice tu
     assert.match(use, /: none( !important)?$/, `${use} is switched off`)
   }
   assert.match(CSS, /@media \(prefers-reduced-motion: reduce\) \{\s*\*, \*::before, \*::after \{ animation: none !important; transition: none !important; \}/)
+})
+
+// Tooltips with the shortcut of a button.
+
+/** The buttons with a tooltip: `data-key`, the text, the caps and `aria-keyshortcuts` on macOS and elsewhere. */
+const TIPS: [key: string, text: string, mac: [string, string], other: [string, string] | null][] = [
+  ['random', 'Random color', ['⌃ ⇧ ⌘ K', 'Control+Shift+Meta+K'], null],
+  ['clear', 'Clear color', ['⌥ ⌘ 0', 'Alt+Meta+0'], ['Ctrl Alt 0', 'Control+Alt+0']],
+  ['toggleMode', 'Switch to light mode', ['⌥ ⌘ L', 'Alt+Meta+L'], ['Ctrl Alt L', 'Control+Alt+L']],
+  ...DEFAULT_FAVORITES.map((favorite, index): (typeof TIPS)[number] => [
+    `tile-${index + 1}`,
+    `Favorite ${index + 1}: ${favorite?.name} ${favorite?.hex}`,
+    [`⌥ ⌘ ${index + 1}`, `Alt+Meta+${index + 1}`],
+    [`Ctrl Alt ${index + 1}`, `Control+Alt+${index + 1}`]
+  ])
+]
+
+test('a button with a shortcut has its text and keys for the tooltip, on macOS and elsewhere, and no title', () => {
+  for (const mac of [true, false]) {
+    const html = markup(view(OCEAN, { mac }))
+    for (const [key, text, onMac, other] of TIPS) {
+      const tag = withLabel(html, key)
+      const keys = mac ? onMac : other
+      noMatch(tag, /\stitle=/, `${key}: no title beside the tooltip`)
+      assert.ok(tag.includes(` data-tip="${text}"`), `${key}: ${tag}`)
+      assert.equal(/data-keys="([^"]*)"/.exec(tag)?.[1], keys?.[0], `${key} keys, macOS ${mac}`)
+      assert.equal(/aria-keyshortcuts="([^"]*)"/.exec(tag)?.[1], keys?.[1], `${key} aria, macOS ${mac}`)
+      if (key !== 'random') {
+        assert.equal(labelOf(tag), text, `${key} keeps its aria-label`)
+      }
+    }
+    // The other buttons keep their title and have no tooltip.
+    for (const [key, title] of [['darken', 'Darken color'], ['lighten', 'Lighten color'], ['copy', 'Copy hex']]) {
+      const tag = withLabel(html, key)
+      assert.ok(tag.includes(` title="${title}"`), key)
+      noMatch(tag, /data-tip/)
+    }
+    assert.equal(buttons(html).filter((tag) => tag.includes('data-tip=')).length, TIPS.length)
+  }
+  // An empty slot and a tile in Edit mode do not do what the key does: they keep their title.
+  const favorites = DEFAULT_FAVORITES.map((slot, index) => (index === 7 ? null : slot))
+  const empty = withLabel(markup(view({ ...OCEAN, favorites })), 'tile-8')
+  const editing = withLabel(markup(view(OCEAN, { editing: true })), 'tile-1')
+  for (const tag of [empty, editing]) {
+    assert.match(tag, /\stitle="/)
+    noMatch(tag, /data-tip|aria-keyshortcuts/)
+  }
+})
+
+test('the shortcuts of the tooltips are the keybindings of orca-plugin.json', () => {
+  const keys = Object.fromEntries(manifest.contributes.keybindings.map(({ command, key }) => [command, key]))
+  const { favorite, ...single } = SHORTCUTS
+  const shown = Object.fromEntries([
+    ...Object.entries(single).map(([name, key]) => [`tint.${name}`, key]),
+    ...DEFAULT_FAVORITES.map((_, index) => [`tint.favorite.${index + 1}`, `${favorite}${index + 1}`])
+  ])
+  // Each keybinding has a button in the panel, so each one shows.
+  assert.deepEqual(shown, keys)
+  assert.equal(keysOf(SHORTCUTS.random, false), null, 'Random has a key on macOS only')
+})
+
+test('the tooltip shows the text and one key cap for each key', () => {
+  assert.equal(
+    tipMarkup('Random color', '⌃ ⇧ ⌘ K'),
+    '<span class="tip-text">Random color</span><span class="keys"><kbd>⌃</kbd><kbd>⇧</kbd><kbd>⌘</kbd><kbd>K</kbd></span>'
+  )
+  assert.equal(tipMarkup('Random color', undefined), '<span class="tip-text">Random color</span>')
+  assert.equal(tipMarkup('<b>', undefined), '<span class="tip-text">&lt;b&gt;</span>')
+})
+
+test('the tooltip stays inside the panel, below its button or above it at the bottom', () => {
+  const tip = { width: 160, height: 28 }
+  for (const width of [200, 260, 340]) {
+    const panel = { width, height: 600 }
+    for (const left of [0, 12, width / 2, width - 42, width - 30]) {
+      const { x, y } = tipPosition({ left, top: 90, width: 30, height: 30 }, tip, panel)
+      assert.ok(x >= 8 && x + tip.width <= width - 8, `${width} px, button at ${left}: ${x}`)
+      assert.equal(y, 126, 'below the button')
+    }
+  }
+  assert.deepEqual(tipPosition({ left: 150, top: 90, width: 40, height: 30 }, tip, { width: 340, height: 600 }), { x: 90, y: 126 })
+  assert.equal(tipPosition({ left: 150, top: 560, width: 40, height: 30 }, tip, { width: 340, height: 600 }).y, 526, 'above the button')
+  // A long text wraps instead of leaving the panel.
+  assert.match(CSS, /\.tip \{[^}]*max-width: calc\(100% - 16px\)/)
 })
