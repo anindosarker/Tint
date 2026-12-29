@@ -380,18 +380,24 @@ test('tint.random stores a library color or any other color, never the present o
     seen.add(stored)
     const applies = darkApplies(after())
     const tokens = tokensOf(applies[applies.length - 1])
-    // The tab tokens stay the color, and every pair Orca checks reaches 4.5 (D3).
+    // The tab bar stays the color, the inactive tabs too unless it is bright (D42), and every pair
+    // Orca checks reaches 4.5 (D3).
     assert.equal(tokens['--tab-bar'], stored)
-    assert.equal(tokens['--tab-inactive'], stored)
+    const inactive = contrast(stored, '#ffffff') >= 4.5 ? stored : tokens['--worktree-sidebar']
+    assert.equal(tokens['--tab-inactive'], inactive)
     for (const [surface, text] of pairs) {
       assert.ok(contrast(tokens[surface], tokens[text]) >= 4.5, `${stored} ${surface} ${text}`)
     }
     assert.ok(
-      contrast(tokens['--tab-inactive-foreground'], mix(stored, readableOn(stored), 0.7)) < 1.6,
+      contrast(tokens['--tab-inactive-foreground'], mix(inactive, readableOn(inactive), 0.7)) < 1.6,
       `${stored} tab text near its start mix`
     )
-    // The frame surface keeps its full 30% (D4).
-    assert.equal(tokens['--worktree-sidebar'], mix('#2a2a2a', stored, 0.3), `${stored} frame`)
+    // The frame surface keeps its full 30% (D4), or less where the muted text needs it (D42).
+    const full = mix('#2a2a2a', stored, 0.3)
+    if (contrast(full, tokens['--muted-foreground']) >= 4.5) {
+      assert.equal(tokens['--worktree-sidebar'], full, `${stored} frame`)
+    }
+    assert.ok(contrast(tokens['--worktree-sidebar'], tokens['--muted-foreground']) >= 4.5, `${stored} muted text`)
     present = stored
   }
   assert.ok(seen.size > 30, `${seen.size} different colors in 200 picks`)

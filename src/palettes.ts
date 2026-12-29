@@ -17,7 +17,7 @@ import {
   steppedLightFrameColor,
   type FavoriteSlot
 } from './colors'
-import { buildAppearance, type Appearance, type Mode } from './theme'
+import { MIN_MUTED_CONTRAST, buildAppearance, tabText, type Appearance, type Mode } from './theme'
 
 export interface LibraryColor {
   readonly palette: string
@@ -227,19 +227,20 @@ export const CHECKED_PAIRS = [
 ] as const
 
 /**
- * True when `hex` fits the window: every pair Orca checks at 4.5 or more, the tab text (black
- * or white, D3) near its 70% start mix (the D3 walk moves it only a little), and the frame
- * surface at its full 30% (D4: no walk back toward the base color).
+ * True when `hex` fits the window: every pair Orca checks at 4.5 or more, a text near its 70% start
+ * mix that reads on the color (D3: the walk moves it only a little), and a full 30% of the color
+ * over the sidebar that keeps the muted text at 3 (D4). A bright color gets a weaker sidebar tint to
+ * keep that text at 4.5 (D42), which is no reason to darken the color.
  */
 export function fitsWindow(hex: string): boolean {
-  const ink = readableOn(hex)
   const tokens = (JSON.parse(buildAppearance(hex).app) as { tokens: Record<string, string> }).tokens
+  const frame = mix('#2a2a2a', hex, 0.3)
   return (
     tokens['--tab-bar'] === hex &&
-    tokens['--tab-inactive'] === hex &&
     CHECKED_PAIRS.every(([surface, text]) => contrast(tokens[surface], tokens[text]) >= 4.5) &&
-    contrast(tokens['--tab-inactive-foreground'], mix(hex, ink, 0.7)) < 1.6 &&
-    tokens['--worktree-sidebar'] === mix('#2a2a2a', hex, 0.3)
+    contrast(tabText(hex), mix(hex, readableOn(hex), 0.7)) < 1.6 &&
+    contrast(frame, tokens['--worktree-sidebar-foreground']) >= 4.5 &&
+    contrast(frame, tokens['--muted-foreground']) >= MIN_MUTED_CONTRAST
   )
 }
 

@@ -23,8 +23,8 @@ const WORKTREE_SIDEBAR_FOREGROUND = '#f0f0f0'
 
 /** The contrast Orca requires of a text and its surface; a pair below it loses both tokens. */
 const MIN_CONTRAST = 4.5
-/** The contrast the muted status bar text keeps on the frame surface. */
-const MIN_MUTED_CONTRAST = 3
+/** The contrast the muted status bar text keeps on the light frame surface; the dark one keeps 4.5 (D42). */
+export const MIN_MUTED_CONTRAST = 3
 /** The contrast the focus ring keeps against the frame surface. */
 const MIN_RING_CONTRAST = 2
 /** The contrast the active tab line keeps against the active tab (D24). */
@@ -34,8 +34,8 @@ const ACTIVE_TAB_FOREGROUND = '#ffffff'
 /**
  * The lowest fill contrast of the dark active tab against the inactive tab (D29): the lowest
  * value of the presets and the library colors with white tab text (Indigo `#44419a`, 1.47),
- * rounded down so each of them keeps its active tab. A color with black tab text gets a lighter
- * active tab that reaches it (D38).
+ * rounded down so each of them keeps its active tab. On a bright color the active tab is darker than
+ * the inactive tabs by at least this (D42).
  */
 export const ACTIVE_TAB_MIN_FILL_CONTRAST = 1.46
 
@@ -134,14 +134,14 @@ function readableMix(from: string, to: string, percent: number, limit: number, i
 /**
  * The frame surface (D4): the workspace color mixed 30% over the base sidebar color, moved back
  * toward the base color until the sidebar text, the status bar text (`--foreground`) and the
- * muted status bar text stay readable on it. Orca checks only the sidebar pair, so the worker
- * checks the status bar pairs itself.
+ * muted text (also the gray icons of a tab, D42) keep 4.5 on it. Orca checks only the sidebar pair,
+ * so the worker checks the status bar pairs itself.
  */
 function frameTokens(color: string): Record<string, string> {
   const surface = readableMix(WORKTREE_SIDEBAR, color, 30, 0, [
     [WORKTREE_SIDEBAR_FOREGROUND, MIN_CONTRAST],
     [BASE_TOKENS['--foreground'], MIN_CONTRAST],
-    [BASE_TOKENS['--muted-foreground'], MIN_MUTED_CONTRAST]
+    [BASE_TOKENS['--muted-foreground'], MIN_CONTRAST]
   ])
   const text: Ink = [WORKTREE_SIDEBAR_FOREGROUND, MIN_CONTRAST]
   return {
@@ -159,13 +159,13 @@ function frameTokens(color: string): Record<string, string> {
 
 /**
  * The dark active tab fill (D29): the frame surface `surface` when its contrast against the
- * inactive tab `color` is at least `ACTIVE_TAB_MIN_FILL_CONTRAST` (every preset, and every library
+ * inactive tab `inactive` is at least `ACTIVE_TAB_MIN_FILL_CONTRAST` (every preset, and every library
  * color with white tab text). Else a darker shade of the same hue, `surface` mixed toward the pane
  * color 1% at a time until it reaches the floor; when even the pane color does not, a lighter shade, `surface` mixed
- * toward the color lightened 50%, until it reaches the floor and keeps the white text at 4.5.
+ * toward the inactive tab lightened 50%, until it reaches the floor and keeps the white text at 4.5.
  */
-function distinctActiveTab(color: string, surface: string): string {
-  const distinct = (value: string): boolean => contrast(value, color) >= ACTIVE_TAB_MIN_FILL_CONTRAST
+function distinctActiveTab(inactive: string, surface: string): string {
+  const distinct = (value: string): boolean => contrast(value, inactive) >= ACTIVE_TAB_MIN_FILL_CONTRAST
   if (distinct(surface)) {
     return surface
   }
@@ -175,7 +175,7 @@ function distinctActiveTab(color: string, surface: string): string {
       return darker
     }
   }
-  const light = shade(color, 0.5)
+  const light = shade(inactive, 0.5)
   for (let p = 1; p <= 100; p += 1) {
     const lighter = mix(surface, light, p / 100)
     if (distinct(lighter) && contrast(lighter, ACTIVE_TAB_FOREGROUND) >= MIN_CONTRAST) {
@@ -186,60 +186,46 @@ function distinctActiveTab(color: string, surface: string): string {
 }
 
 /**
- * The active tab of a color with black tab text (D38): the first shade of `color` toward white that
- * reaches `ACTIVE_TAB_MIN_FILL_CONTRAST` against it, or null when the color is too pale for one.
+ * The text of the inactive tabs on `surface`: 70% of the way to the black or white that reads best
+ * on it, more until Orca keeps it.
  */
-function lighterActiveTab(color: string): string | null {
-  for (let p = 1; p <= 100; p += 1) {
-    const lighter = mix(color, '#ffffff', p / 100)
-    if (contrast(lighter, color) >= ACTIVE_TAB_MIN_FILL_CONTRAST) {
-      return lighter
-    }
-  }
-  return null
+export function tabText(surface: string): string {
+  return readableMix(surface, readableOn(surface), 70, 100, [[surface, MIN_CONTRAST]])
 }
 
 /**
- * The active tab (D24): the dark tinted frame surface of the left sidebar (`--worktree-sidebar`)
- * with white text, so it stands out from the brighter inactive tabs by its much lower lightness
- * and stays in the color family (a darker or lighter shade when a dark color leaves it too close
- * to the inactive tab, D29), and a line in a light shade of the color (40% toward white,
- * more until it keeps 3 to 1 against the tab). Orca also checks the active tab text on the
- * inactive tab, so a color that cannot keep white text at 4.5 gets black text and line on a
- * lighter shade of the color, as far from the inactive tab as D29 asks (D38). A color too pale for
- * that keeps the old active tab (D22): the color mixed 15% toward its text (moved back until the
- * text is readable).
+ * The tabs on the tab bar. Orca also checks the active tab text on the inactive tab, and it paints
+ * the close button, the pin and the activity mark of a tab in fixed colors for a dark theme, so
+ * both tabs are dark enough for white text:
+ * - The inactive tabs have the color itself, or the shade of the left sidebar (`surface`) when the
+ *   color cannot keep white text at 4.5 (D42).
+ * - The active tab is the shade of the left sidebar (D24), or a darker or lighter one where that is
+ *   too close to the inactive tabs (D29); on a bright color it is always a darker one (D42).
+ * - Its line is a light shade of the color: 40% toward white, more until it keeps 3 to 1.
  */
-function activeTabTokens(color: string, ink: string, surface: string): Record<string, string> {
-  if (contrast(color, ACTIVE_TAB_FOREGROUND) >= MIN_CONTRAST) {
-    const tab = distinctActiveTab(color, surface)
-    return {
-      '--tab-active': tab,
-      '--tab-active-foreground': ACTIVE_TAB_FOREGROUND,
-      '--tab-active-indicator': readableMix(color, '#ffffff', 40, 100, [[tab, MIN_INDICATOR_CONTRAST]])
-    }
-  }
+function tabTokens(color: string, surface: string): Record<string, string> {
+  const inactive = contrast(color, ACTIVE_TAB_FOREGROUND) >= MIN_CONTRAST ? color : surface
+  const active = distinctActiveTab(inactive, surface)
   return {
-    '--tab-active': lighterActiveTab(color) ?? readableMix(color, ink, 15, 0, [[ink, MIN_CONTRAST]]),
-    '--tab-active-foreground': ink,
-    '--tab-active-indicator': ink
+    '--tab-bar': color,
+    '--tab-inactive': inactive,
+    '--tab-inactive-foreground': tabText(inactive),
+    '--tab-active': active,
+    '--tab-active-foreground': ACTIVE_TAB_FOREGROUND,
+    '--tab-active-indicator': readableMix(color, '#ffffff', 40, 100, [[active, MIN_INDICATOR_CONTRAST]])
   }
 }
 
 /**
  * The tokens that carry the workspace color `color` (`#rrggbb`). Orca drops a text token and
  * its surface when their contrast is below 4.5, so the spec's mix ratios move only as far as
- * that needs: the inactive tab text toward `readableOn(C)`, the active workspace card back
+ * that needs: the inactive tab text toward white, the active workspace card back
  * toward its surface.
  */
 function colorTokens(color: string): Record<string, string> {
-  const ink = readableOn(color)
   const frame = frameTokens(color)
   return {
-    '--tab-bar': color,
-    '--tab-inactive': color,
-    '--tab-inactive-foreground': readableMix(color, ink, 70, 100, [[color, MIN_CONTRAST]]),
-    ...activeTabTokens(color, ink, frame['--worktree-sidebar']),
+    ...tabTokens(color, frame['--worktree-sidebar']),
     ...frame,
     '--worktree-sidebar-active-border': color,
     '--sidebar-border': color,
@@ -376,7 +362,7 @@ function lightColorTokens(color: string, frame: string): Record<string, string> 
   return {
     '--tab-bar': frame,
     '--tab-inactive': frame,
-    '--tab-inactive-foreground': readableMix(frame, readableOn(frame), 70, 100, [[frame, MIN_CONTRAST]]),
+    '--tab-inactive-foreground': tabText(frame),
     '--tab-active': LIGHT_BACKGROUND,
     '--tab-active-foreground': LIGHT_FOREGROUND,
     '--tab-active-indicator': readableMix(deep, '#000000', 0, 100, [[LIGHT_BACKGROUND, LIGHT_MIN_INDICATOR_CONTRAST]]),
@@ -425,24 +411,25 @@ type AppTheme = { schemaVersion: number; base: string; tokens: Record<string, st
 
 /**
  * The mixed `tokens` of a fade step with each text Orca checks readable, because Orca drops a text
- * and its surface below 4.5, and the tab would flash in Orca's own colors. A fade between a color
- * with white tab text and one with black tab text (D38) passes grey text on a mid color: the tab
- * texts then move toward the black or white that reads on the inactive tab, and a surface that this
- * text does not fit moves toward the surface it does.
+ * and its surface below 4.5, and the tab would flash in Orca's own colors. The active tab text is
+ * white in every dark theme and dark in every light one, so a surface it does not fit moves away
+ * from it. In a dark theme the active tab also stays clear of the inactive tabs (D29, D42), which
+ * can trade places on the way.
  */
-function readableStep(tokens: Record<string, string>): Record<string, string> {
-  const inactive = tokens['--tab-inactive']
+function readableStep(tokens: Record<string, string>, dark: boolean): Record<string, string> {
   const card = tokens['--worktree-sidebar-active']
-  if (!inactive || !card) {
+  if (!tokens['--tab-inactive'] || !card) {
     return tokens
   }
-  const ink = readableOn(inactive)
-  const text = readableMix(tokens['--tab-active-foreground'], ink, 0, 100, [[inactive, MIN_CONTRAST]])
+  const text = tokens['--tab-active-foreground']
+  const keepsText = (surface: string): string => readableMix(surface, tokens['--background'], 0, 100, [[text, MIN_CONTRAST]])
+  const inactive = keepsText(tokens['--tab-inactive'])
+  const active = keepsText(tokens['--tab-active'])
   return {
     ...tokens,
-    '--tab-inactive-foreground': readableMix(tokens['--tab-inactive-foreground'], ink, 0, 100, [[inactive, MIN_CONTRAST]]),
-    '--tab-active-foreground': text,
-    '--tab-active': readableMix(tokens['--tab-active'], inactive, 0, 100, [[text, MIN_CONTRAST]]),
+    '--tab-inactive': inactive,
+    '--tab-inactive-foreground': readableMix(tokens['--tab-inactive-foreground'], text, 0, 100, [[inactive, MIN_CONTRAST]]),
+    '--tab-active': dark ? distinctActiveTab(inactive, active) : active,
     '--worktree-sidebar-active': readableMix(card, tokens['--worktree-sidebar'], 0, 100, [
       [tokens['--worktree-sidebar-foreground'], MIN_CONTRAST]
     ])
@@ -473,5 +460,5 @@ export function blendAppearance(from: Appearance, to: Appearance, ratio: number)
         ? mixOklch(start, value, ratio)
         : value
   }
-  return { app: JSON.stringify({ ...next, tokens: readableStep(tokens) }), terminal: to.terminal }
+  return { app: JSON.stringify({ ...next, tokens: readableStep(tokens, next.base === 'dark') }), terminal: to.terminal }
 }
