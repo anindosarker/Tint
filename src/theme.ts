@@ -2,7 +2,7 @@
 // dark or a light mode (D26). Each base theme copies Orca's default theme of its mode; Orca's
 // alpha colors are flattened over their surface, because every value must be one fixed
 // `#rrggbb` color.
-import { contrast, frameColor, lightFrameColor, mix, mixOklch, parseHex, readableOn, shade } from './colors'
+import { contrast, frameColor, lightFrameColor, mix, mixOklch, oklabDistance, parseHex, readableOn, shade } from './colors'
 
 export interface Appearance {
   /** JSON text of an app theme: { schemaVersion: 1, base: 'dark' | 'light', tokens } */
@@ -32,12 +32,16 @@ const MIN_INDICATOR_CONTRAST = 3
 /** The full-contrast text of the active tab on the tinted frame surface (D24). */
 const ACTIVE_TAB_FOREGROUND = '#ffffff'
 /**
- * The lowest fill contrast of the dark active tab against the inactive tab (D29): the lowest
- * value of the presets and the library colors with white tab text (Indigo `#44419a`, 1.47),
- * rounded down so each of them keeps its active tab. On a bright color the active tab is darker than
- * the inactive tabs by at least this (D42).
+ * The lowest fill contrast of the dark active tab against the inactive tabs (D29): in every color
+ * the active tab is darker than the inactive tabs by at least this (D42).
  */
 export const ACTIVE_TAB_MIN_FILL_CONTRAST = 1.46
+/**
+ * The smallest OKLab distance of the dark inactive tabs from the tab bar, so that they do not melt
+ * into it. A distance and not a contrast, because a gray tab on a strong color of the same
+ * lightness is easy to see.
+ */
+export const TAB_BAR_MIN_STEP = 0.08
 
 /** A white line at `alpha` (0 to 255) over `surface`, as one fixed color. */
 const whiteOver = (surface: string, alpha: number): string => mix(surface, '#ffffff', alpha / 255)
@@ -157,32 +161,42 @@ function frameTokens(color: string): Record<string, string> {
   }
 }
 
+/** Whether the dark tab fills `one` and `other` are at least `ACTIVE_TAB_MIN_FILL_CONTRAST` apart. */
+const distinctFill = (one: string, other: string): boolean => contrast(one, other) >= ACTIVE_TAB_MIN_FILL_CONTRAST
+
 /**
- * The dark active tab fill (D29): the frame surface `surface` when its contrast against the
- * inactive tab `inactive` is at least `ACTIVE_TAB_MIN_FILL_CONTRAST` (every preset, and every library
- * color with white tab text). Else a darker shade of the same hue, `surface` mixed toward the pane
- * color 1% at a time until it reaches the floor; when even the pane color does not, a lighter shade, `surface` mixed
- * toward the inactive tab lightened 50%, until it reaches the floor and keeps the white text at 4.5.
+ * The dark inactive tab fill: `surface` when the pane color, the darkest active tab, is distinct
+ * from it and it is `step` away from the tab bar `bar`. Else the nearest darker shade, `surface` mixed
+ * toward the pane color, for which both hold, else the nearest lighter one, `surface` mixed toward white.
  */
-function distinctActiveTab(inactive: string, surface: string): string {
-  const distinct = (value: string): boolean => contrast(value, inactive) >= ACTIVE_TAB_MIN_FILL_CONTRAST
-  if (distinct(surface)) {
-    return surface
-  }
-  for (let p = 1; p <= 100; p += 1) {
-    const darker = mix(surface, BACKGROUND, p / 100)
-    if (distinct(darker)) {
-      return darker
-    }
-  }
-  const light = shade(inactive, 0.5)
-  for (let p = 1; p <= 100; p += 1) {
-    const lighter = mix(surface, light, p / 100)
-    if (distinct(lighter) && contrast(lighter, ACTIVE_TAB_FOREGROUND) >= MIN_CONTRAST) {
-      return lighter
+function inactiveTab(surface: string, bar: string, step: number): string {
+  for (const end of [BACKGROUND, '#ffffff']) {
+    for (let p = 0; p < 100; p += 1) {
+      const value = mix(surface, end, p / 100)
+      if (distinctFill(BACKGROUND, value) && oklabDistance(value, bar) >= step) {
+        return value
+      }
     }
   }
   return surface
+}
+
+/**
+ * The dark active tab fill (D29, D42): `surface`, or the nearest darker shade of the same hue,
+ * `surface` mixed toward the pane color, that is distinct from the inactive tabs `inactive` and `step`
+ * away from the tab bar `bar`. On a tab bar near black no shade is that far from it: there only the
+ * inactive tabs count.
+ */
+function activeTab(inactive: string, surface: string, bar: string, step: number): string {
+  for (const least of [step, 0]) {
+    for (let p = 0; p <= 100; p += 1) {
+      const value = mix(surface, BACKGROUND, p / 100)
+      if (distinctFill(value, inactive) && oklabDistance(value, bar) >= least) {
+        return value
+      }
+    }
+  }
+  return BACKGROUND
 }
 
 /**
@@ -198,15 +212,14 @@ export function tabText(surface: string, ink: string = readableOn(surface)): str
  * the close button, the pin and the activity mark of a tab in fixed colors for a dark theme, so
  * both tabs are dark enough for white text and mix their text toward white, also where black reads a
  * little better, so that no text jumps from dark to light in a fade:
- * - The inactive tabs have the color itself, or the shade of the left sidebar (`surface`) when the
- *   color cannot keep white text at 4.5 (D42).
- * - The active tab is the shade of the left sidebar (D24), or a darker or lighter one where that is
- *   too close to the inactive tabs (D29); on a bright color it is always a darker one (D42).
+ * - The inactive tabs have the shade of the left sidebar (`surface`), or a near lighter or darker one
+ *   where that is too close to the tab bar or too dark for a darker active tab.
+ * - The active tab is a darker shade of the left sidebar (D42).
  * - Its line is a light shade of the color: 40% toward white, more until it keeps 3 to 1.
  */
 function tabTokens(color: string, surface: string): Record<string, string> {
-  const inactive = contrast(color, ACTIVE_TAB_FOREGROUND) >= MIN_CONTRAST ? color : surface
-  const active = distinctActiveTab(inactive, surface)
+  const inactive = inactiveTab(surface, color, TAB_BAR_MIN_STEP)
+  const active = activeTab(inactive, surface, color, TAB_BAR_MIN_STEP)
   return {
     '--tab-bar': color,
     '--tab-inactive': inactive,
@@ -414,8 +427,7 @@ type AppTheme = { schemaVersion: number; base: string; tokens: Record<string, st
  * The mixed `tokens` of a fade step with each text Orca checks readable, because Orca drops a text
  * and its surface below 4.5, and the tab would flash in Orca's own colors. The active tab text is
  * white in every dark theme and dark in every light one, so a surface it does not fit moves away
- * from it. In a dark theme the active tab also stays clear of the inactive tabs (D29, D42), which
- * can trade places on the way.
+ * from it. In a dark theme the active tab also stays darker than the inactive tabs (D29, D42).
  */
 function readableStep(tokens: Record<string, string>, dark: boolean): Record<string, string> {
   const card = tokens['--worktree-sidebar-active']
@@ -424,13 +436,14 @@ function readableStep(tokens: Record<string, string>, dark: boolean): Record<str
   }
   const text = tokens['--tab-active-foreground']
   const keepsText = (surface: string): string => readableMix(surface, tokens['--background'], 0, 100, [[text, MIN_CONTRAST]])
-  const inactive = keepsText(tokens['--tab-inactive'])
+  const fitted = keepsText(tokens['--tab-inactive'])
+  const inactive = dark ? inactiveTab(fitted, tokens['--tab-bar'], 0) : fitted
   const active = keepsText(tokens['--tab-active'])
   return {
     ...tokens,
     '--tab-inactive': inactive,
     '--tab-inactive-foreground': readableMix(tokens['--tab-inactive-foreground'], text, 0, 100, [[inactive, MIN_CONTRAST]]),
-    '--tab-active': dark ? distinctActiveTab(inactive, active) : active,
+    '--tab-active': dark ? activeTab(inactive, active, tokens['--tab-bar'], 0) : active,
     '--worktree-sidebar-active': readableMix(card, tokens['--worktree-sidebar'], 0, 100, [
       [tokens['--worktree-sidebar-foreground'], MIN_CONTRAST]
     ])

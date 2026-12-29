@@ -114,10 +114,10 @@ test('a color changes exactly the 16 color tokens, with the expected values', ()
     '--split-divider': '#320d9e',
     '--split-divider-hover': '#654ab6',
     '--tab-bar': '#320d9e',
-    '--tab-inactive': '#320d9e',
-    '--tab-inactive-foreground': '#c2b6e2',
-    // D29: #320d9e is too close to its sidebar shade, so the active tab is a darker shade.
-    '--tab-active': '#171324',
+    // The sidebar shade, 3% lighter: no active tab is dark enough for the sidebar shade itself.
+    '--tab-inactive': '#322852',
+    '--tab-inactive-foreground': '#c2bfcb',
+    '--tab-active': '#0b0b0d',
     '--tab-active-foreground': '#ffffff',
     '--tab-active-indicator': '#846ec5',
     '--worktree-sidebar-active': '#402f72',
@@ -180,22 +180,22 @@ test('every frame token is a fixed hex color for the presets, #ffff00 and #00008
   }
 })
 
-test('the active tab is the dark tinted frame surface with white text and a light line of the color (D24)', () => {
+test('the inactive tabs of a preset have the sidebar shade and the active tab a darker one, with white text and a light line of the color (D24, D42)', () => {
   for (const color of PRESETS.map((preset) => preset.hex)) {
     const tokens = tokensOf(buildAppearance(color).app)
-    assert.equal(tokens['--tab-active'], tokens['--worktree-sidebar'], `${color} active tab`)
+    assert.equal(tokens['--tab-bar'], color, `${color} tab bar`)
+    assert.equal(tokens['--tab-inactive'], tokens['--worktree-sidebar'], `${color} inactive tab`)
+    assert.ok(contrast(tokens['--tab-active'], tokens['--tab-inactive']) >= ACTIVE_TAB_MIN_FILL_CONTRAST, `${color} fill contrast`)
+    assert.ok(contrast(tokens['--tab-active'], '#ffffff') > contrast(tokens['--tab-inactive'], '#ffffff'), `${color} active tab darker`)
     assert.notEqual(tokens['--tab-active'], tokens['--background'], `${color} not the pane color`)
     assert.equal(tokens['--tab-active-foreground'], '#ffffff', `${color} active text`)
     assert.ok(contrast(tokens['--tab-active'], tokens['--tab-active-foreground']) >= 4.5, `${color} active text`)
     assert.ok(contrast(tokens['--tab-active-indicator'], tokens['--tab-active']) >= 3, `${color} line`)
     // The line is a light shade of the color: lighter than the color, at least 40% toward white.
     assert.ok(contrast(tokens['--tab-active-indicator'], '#ffffff') < contrast(color, '#ffffff'), `${color} line`)
-    // Inactive tabs keep the brighter frame color and their dimmed text.
-    assert.equal(tokens['--tab-inactive'], color, `${color} inactive tab`)
-    assert.ok(contrast(tokens['--tab-active'], '#ffffff') > contrast(color, '#ffffff'), `${color} active tab darker`)
     assert.notEqual(tokens['--tab-inactive-foreground'], tokens['--tab-active-foreground'], `${color} dimmed text`)
   }
-  // Indigo keeps 3 to 1 on its tinted surface already at 40% toward white.
+  // Indigo keeps 3 to 1 on its active tab already at 40% toward white.
   assert.equal(tokensOf(buildAppearance('#44419a').app)['--tab-active-indicator'], mix('#44419a', '#ffffff', 0.4))
   // A very dark custom color gets a shade that differs from the inactive tab by the D29 floor,
   // and the line steps up until it shows.
@@ -218,11 +218,12 @@ test('a very pale color gets the dark tabs of a bright color too, and every pair
   }
 })
 
-test('a color that cannot keep white text gets the sidebar shade as inactive tab and a darker active tab (D42)', () => {
-  // #f8c85d is the color of the owner's screenshot.
+test('a color gets the sidebar shade as inactive tab and a darker active tab, bright or not (D42)', () => {
+  // #f8c85d and #8c6c3e (white text fits it) are the colors of the owner's screenshots.
   for (const [color, inactive, active] of [
     ['#f8c85d', '#474031', '#2a261e'],
-    ['#fe640b', '#5d3823', '#362217']
+    ['#fe640b', '#5d3823', '#362217'],
+    ['#8c6c3e', '#473e30', '#29241d']
   ]) {
     const tokens = tokensOf(buildAppearance(color).app)
     assert.equal(tokens['--tab-bar'], color, color)
@@ -258,89 +259,89 @@ function hashOf(text: string): string {
 /**
  * The hash of `app + '\n' + terminal` of the dark output before D26 (commit 68e2cd8), for no
  * color, the 8 presets, the calm color Tint 1.1.0 to 1.3.0 applied for each of its 60 library colors,
- * and 7 custom colors. The four bright custom colors have the
- * hash of D42: their tabs and their sidebar tint changed.
+ * and 7 custom colors. Every color has the hash of its D42 tabs: the inactive tabs in the sidebar
+ * shade and a darker active tab.
  */
 const DARK_BEFORE: readonly (readonly [string, string])[] = [
   ['none', '1d1c30d5e3a3e7'], // none
-  ['#44419a', '0be0a338c5045a'], // Preset Indigo
-  ['#1a6e9c', '1b96d286fa20cb'], // Preset Ocean
-  ['#2b6a3a', '026c538f7ace13'], // Preset Forest
-  ['#753c86', '0ff03bfa1a0967'], // Preset Plum
-  ['#a3431b', '0fc67aed739fa6'], // Preset Rust
-  ['#8b2b42', '0193283366638d'], // Preset Crimson
-  ['#0b6e6e', '131a149e116ffc'], // Preset Teal
-  ['#8a6d0b', '1269bb33afe350'], // Preset Gold
-  ['#6c50a3', '1b4aa9d64ab512'], // Catppuccin Mauve
-  ['#9f3e44', '1523a398daee53'], // Catppuccin Red
-  ['#9d451d', '098fa6e8de31d6'], // Catppuccin Peach
-  ['#347426', '1dbd0bee6aa013'], // Catppuccin Green
-  ['#006787', '1032e80306a6bc'], // Catppuccin Sapphire
-  ['#3860ac', '114bd6691532eb'], // Catppuccin Blue
-  ['#8b2d25', '03c2d1d19a03c1'], // Gruvbox Red
-  ['#55660c', '12d7c290790cfb'], // Gruvbox Green
-  ['#076678', '05a0fb2bdb7fac'], // Gruvbox Blue
-  ['#8f3f71', '1ed05fafd04e36'], // Gruvbox Purple
-  ['#38714f', '007ce80a32e3c4'], // Gruvbox Aqua
-  ['#9e4323', '1b800ebb63b1d0'], // Gruvbox Orange
-  ['#356c7a', '002cf82fe7f002'], // Nord Frost
-  ['#43658f', '036c2700f096cd'], // Nord Blue
-  ['#9b414c', '11a5bedb1b681e'], // Nord Red
-  ['#914e39', '1981b01afb86cc'], // Nord Orange
-  ['#546c3e', '1ffc5ea2a082f6'], // Nord Green
-  ['#814979', '0f6414039b9910'], // Nord Purple
-  ['#714ea0', '0b654f66579c5c'], // Dracula Purple
-  ['#954071', '142960c90da327'], // Dracula Pink
-  ['#a03f3d', '1157d24e32926b'], // Dracula Red
-  ['#995011', '03ec064dd13243'], // Dracula Orange
-  ['#1c7635', '08565525ffbdd4'], // Dracula Green
-  ['#006a7b', '1a0718f4be6a77'], // Dracula Cyan
-  ['#2e62ab', '132ce27994d966'], // Tokyo Night Blue
-  ['#006c91', '189f0e9d9b9bb1'], // Tokyo Night Cyan
-  ['#6e4fa1', '1919b88019b1e7'], // Tokyo Night Magenta
-  ['#9e3e50', '1cbfed1dac5da5'], // Tokyo Night Red
-  ['#954d00', '140325e50d5f70'], // Tokyo Night Orange
-  ['#516d32', '0620f8ac62fcda'], // Tokyo Night Green
-  ['#93465d', '159c6f72a8d4e9'], // Rosé Pine Love
-  ['#8b6400', '089c7aad2f31aa'], // Rosé Pine Gold
-  ['#9c666b', '0a479361b2dbb4'], // Rosé Pine Rose
-  ['#1c5979', '02b985619f3075'], // Rosé Pine Pine
-  ['#277676', '14071a854cffd4'], // Rosé Pine Foam
-  ['#715391', '0a1b226c3335ed'], // Rosé Pine Iris
-  ['#9c4d11', '0589098ee9db4c'], // Solarized Orange
-  ['#99383f', '1359d76822b68b'], // Solarized Red
-  ['#993e65', '1103b0dde6bb47'], // Solarized Magenta
-  ['#5558a9', '1062c45c68942d'], // Solarized Violet
-  ['#0068a5', '12dd45239b5e50'], // Solarized Blue
-  ['#00726b', '12234df6975635'], // Solarized Cyan
-  ['#a04036', '0f8e7a71b95df8'], // One Dark Red
-  ['#2c752c', '0f7a894da2505b'], // One Dark Green
-  ['#964c0f', '1e1d1db809cadf'], // One Dark Orange
-  ['#3b5fac', '05bb809fc9d65e'], // One Dark Blue
-  ['#8a4487', '1767f7daa9a9a8'], // One Dark Purple
-  ['#00707d', '03efb7fc3c8a3f'], // One Dark Cyan
-  ['#9f3f3b', '1a93a6db75a1cb'], // Everforest Red
-  ['#9b4802', '02ed2c5e4d6cf6'], // Everforest Orange
-  ['#4d6c18', '09825cb2eaf204'], // Everforest Green
-  ['#007552', '0facce7b19048e'], // Everforest Aqua
-  ['#006b98', '03bfc9614404fb'], // Everforest Blue
-  ['#924179', '1258456c737588'], // Everforest Purple
-  ['#476394', '0e9d08c535270b'], // Kanagawa Crystal Blue
-  ['#624c83', '05b3c58233c278'], // Kanagawa Oni Violet
-  ['#90466e', '0b9e5f15e04853'], // Kanagawa Sakura Pink
-  ['#9c3d3a', '0f0f5277489666'], // Kanagawa Autumn Red
-  ['#546c32', '1901ffacd16787'], // Kanagawa Autumn Green
-  ['#944e00', '103eb072f7ade8'], // Kanagawa Surimi Orange
-  ['#ffff00', '1431931f0bb103'], // custom, D42 dark tabs
-  ['#cba6f7', '1f98ffd6de6293'], // custom, D42 dark tabs
-  ['#ffffff', '1154311519e2d6'], // custom, D42 dark tabs
-  ['#777777', '1ca62578635dac'], // custom, D42 dark tabs
-  ['#000000', '077725a1a605a2'], // custom, D29 active tab
-  ['#000080', '0ba40b311d6543'], // custom, D29 active tab
-  ['#123456', '05fb0179a3176d'], // custom, D29 active tab
+  ['#44419a', '08968f034bfd67'], // Preset Indigo
+  ['#1a6e9c', '0b55c78f7e74f0'], // Preset Ocean
+  ['#2b6a3a', '179640da7733f2'], // Preset Forest
+  ['#753c86', '0709178934dfba'], // Preset Plum
+  ['#a3431b', '1fc2b173027ebc'], // Preset Rust
+  ['#8b2b42', '1cd74f63e3df60'], // Preset Crimson
+  ['#0b6e6e', '1142f9096bb83e'], // Preset Teal
+  ['#8a6d0b', '02af164a3b4dee'], // Preset Gold
+  ['#6c50a3', '069a113f4dacd9'], // Catppuccin Mauve
+  ['#9f3e44', '1179814085f1a8'], // Catppuccin Red
+  ['#9d451d', '1d6030fa9e8f88'], // Catppuccin Peach
+  ['#347426', '084f831f617400'], // Catppuccin Green
+  ['#006787', '04391d7955dbf3'], // Catppuccin Sapphire
+  ['#3860ac', '0ac6d0fc5fdf40'], // Catppuccin Blue
+  ['#8b2d25', '012eff9b486f70'], // Gruvbox Red
+  ['#55660c', '04b9f485825e7b'], // Gruvbox Green
+  ['#076678', '1a9dd708b6048d'], // Gruvbox Blue
+  ['#8f3f71', '1e949d566bfd75'], // Gruvbox Purple
+  ['#38714f', '11105a1ad60766'], // Gruvbox Aqua
+  ['#9e4323', '0e82850d8e8d78'], // Gruvbox Orange
+  ['#356c7a', '0dbd92b50b993f'], // Nord Frost
+  ['#43658f', '0229a542ab7a6f'], // Nord Blue
+  ['#9b414c', '17edc9d42ee33f'], // Nord Red
+  ['#914e39', '131bc5be6b1881'], // Nord Orange
+  ['#546c3e', '005270f854f239'], // Nord Green
+  ['#814979', '113452bc3f3b71'], // Nord Purple
+  ['#714ea0', '1a3e346c5d2d21'], // Dracula Purple
+  ['#954071', '1fb4bc81f94c63'], // Dracula Pink
+  ['#a03f3d', '136aa16f199f3e'], // Dracula Red
+  ['#995011', '0d57db8a9692cb'], // Dracula Orange
+  ['#1c7635', '12d4a75a74d874'], // Dracula Green
+  ['#006a7b', '079aca0a6af6ac'], // Dracula Cyan
+  ['#2e62ab', '1706a016224e9e'], // Tokyo Night Blue
+  ['#006c91', '0c3556b1c1af09'], // Tokyo Night Cyan
+  ['#6e4fa1', '1fc571a98ced8a'], // Tokyo Night Magenta
+  ['#9e3e50', '033ac424e8306d'], // Tokyo Night Red
+  ['#954d00', '1c3814aaec6a57'], // Tokyo Night Orange
+  ['#516d32', '03287067139953'], // Tokyo Night Green
+  ['#93465d', '044b2bb98f964f'], // Rosé Pine Love
+  ['#8b6400', '0b35e43d54a5d5'], // Rosé Pine Gold
+  ['#9c666b', '043cabf61db853'], // Rosé Pine Rose
+  ['#1c5979', '09486c070bf627'], // Rosé Pine Pine
+  ['#277676', '0c4becd95f4596'], // Rosé Pine Foam
+  ['#715391', '0ef815df461ef0'], // Rosé Pine Iris
+  ['#9c4d11', '07a7267370f3c4'], // Solarized Orange
+  ['#99383f', '13060d41ec76c2'], // Solarized Red
+  ['#993e65', '04a943d1a18a59'], // Solarized Magenta
+  ['#5558a9', '0743900e83e9bc'], // Solarized Violet
+  ['#0068a5', '0b7e26fb514e4f'], // Solarized Blue
+  ['#00726b', '119818642f11ca'], // Solarized Cyan
+  ['#a04036', '07e62f290a1b0e'], // One Dark Red
+  ['#2c752c', '1c756e5cbb1c31'], // One Dark Green
+  ['#964c0f', '0c2b8aefe4b811'], // One Dark Orange
+  ['#3b5fac', '099c2f37e89a39'], // One Dark Blue
+  ['#8a4487', '015e08493472ad'], // One Dark Purple
+  ['#00707d', '15147a57798acf'], // One Dark Cyan
+  ['#9f3f3b', '108d28a182bb40'], // Everforest Red
+  ['#9b4802', '1d1d231dd515ac'], // Everforest Orange
+  ['#4d6c18', '065931c4f2aeeb'], // Everforest Green
+  ['#007552', '198d020cb2f77f'], // Everforest Aqua
+  ['#006b98', '01323b4a112cb8'], // Everforest Blue
+  ['#924179', '0a1a69d0ed95c0'], // Everforest Purple
+  ['#476394', '01bfa57b1e0f0c'], // Kanagawa Crystal Blue
+  ['#624c83', '052e5150158deb'], // Kanagawa Oni Violet
+  ['#90466e', '1cf1538264b5bd'], // Kanagawa Sakura Pink
+  ['#9c3d3a', '15b9e1149bb8c0'], // Kanagawa Autumn Red
+  ['#546c32', '18021231ce36af'], // Kanagawa Autumn Green
+  ['#944e00', '0d280fd2b4ded8'], // Kanagawa Surimi Orange
+  ['#ffff00', '1431931f0bb103'], // custom
+  ['#cba6f7', '1f98ffd6de6293'], // custom
+  ['#ffffff', '1154311519e2d6'], // custom
+  ['#777777', '1ca62578635dac'], // custom
+  ['#000000', '132f7b4959bad1'], // custom
+  ['#000080', '0d43ec76468c07'], // custom
+  ['#123456', '035421dfc433ce'], // custom
 ]
 
-test('the dark output is byte for byte the output before the light theme (D26)', () => {
+test('the dark output is byte for byte the output before the light theme, but for the D42 tabs (D26)', () => {
   assert.equal(DARK_BEFORE.length, 76)
   for (const [color, hash] of DARK_BEFORE) {
     const value = color === 'none' ? null : color
@@ -526,8 +527,7 @@ test('blendAppearance mixes each changed token in OKLCH, keeps the rest and is e
     assert.equal(mid.base, mode)
     assert.deepEqual(Object.keys(mid.tokens), Object.keys(b.tokens))
     let changed = 0
-    // Dark: the inactive tabs of Indigo are the color and those of #ff6600 the sidebar shade, so the
-    // active tab may leave the mix to stay clear of them (the next test).
+    // Dark: the active tab may leave the mix to stay clear of the inactive tabs (the next test).
     const moved = mode === 'dark' ? ['--tab-active'] : []
     for (const [name, value] of Object.entries(b.tokens)) {
       if (!moved.includes(name)) {
@@ -568,6 +568,8 @@ test('blendAppearance keeps each tab text readable and the active tab clear on t
   const [indigo, ocean] = [buildAppearance('#44419a'), buildAppearance('#1a6e9c')]
   const half = tokensOf(blendAppearance(indigo, ocean, 0.5).app)
   for (const [name, value] of Object.entries(tokensOf(ocean.app))) {
-    assert.equal(half[name], mixOklch(tokensOf(indigo.app)[name], value, 0.5), name)
+    if (name !== '--tab-active') {
+      assert.equal(half[name], mixOklch(tokensOf(indigo.app)[name], value, 0.5), name)
+    }
   }
 })
