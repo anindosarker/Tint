@@ -184,15 +184,27 @@ function distinctActiveTab(color: string, surface: string): string {
   return surface
 }
 
+/** The first shade of `color` toward white that `ACTIVE_TAB_MIN_FILL_CONTRAST` tells apart, or null. */
+function lighterActiveTab(color: string): string | null {
+  for (let p = 1; p <= 100; p += 1) {
+    const lighter = mix(color, '#ffffff', p / 100)
+    if (contrast(lighter, color) >= ACTIVE_TAB_MIN_FILL_CONTRAST) {
+      return lighter
+    }
+  }
+  return null
+}
+
 /**
  * The active tab (D24): the dark tinted frame surface of the left sidebar (`--worktree-sidebar`)
  * with white text, so it stands out from the brighter inactive tabs by its much lower lightness
  * and stays in the color family (a darker or lighter shade when a dark color leaves it too close
  * to the inactive tab, D29), and a line in a light shade of the color (40% toward white,
  * more until it keeps 3 to 1 against the tab). Orca also checks the active tab text on the
- * inactive tab, so a pale color that cannot keep white text at 4.5 keeps the old active tab
- * (D22): the color mixed 15% toward its text (moved back until the text is readable), with that
- * text and line.
+ * inactive tab, so a color that cannot keep white text at 4.5 gets black text and line on a
+ * lighter shade of the color, as far from the inactive tab as D29 asks. A color too pale for that
+ * keeps the old active tab (D22): the color mixed 15% toward its text (moved back until the text is
+ * readable).
  */
 function activeTabTokens(color: string, ink: string, surface: string): Record<string, string> {
   if (contrast(color, ACTIVE_TAB_FOREGROUND) >= MIN_CONTRAST) {
@@ -204,7 +216,7 @@ function activeTabTokens(color: string, ink: string, surface: string): Record<st
     }
   }
   return {
-    '--tab-active': readableMix(color, ink, 15, 0, [[ink, MIN_CONTRAST]]),
+    '--tab-active': lighterActiveTab(color) ?? readableMix(color, ink, 15, 0, [[ink, MIN_CONTRAST]]),
     '--tab-active-foreground': ink,
     '--tab-active-indicator': ink
   }

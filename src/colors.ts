@@ -70,7 +70,7 @@ function toRgb(hex: string): Rgb {
   ]
 }
 
-function toHex(rgb: Rgb): string {
+export function toHex(rgb: Rgb): string {
   return `#${rgb
     .map((channel) =>
       Math.round(Math.min(255, Math.max(0, channel)))
@@ -271,7 +271,7 @@ function fromOklch([lightness, chroma, hue]: Oklch): string {
 }
 
 /**
- * The calm frame band of a library color (D20): OKLCH lightness 0.40 to 0.50 and chroma at most
+ * The calm frame band (D20): OKLCH lightness 0.40 to 0.50 and chroma at most
  * 0.13. Named so the judge loop of D20 can tune them.
  */
 export const FRAME_MIN_LIGHTNESS = 0.4
@@ -354,10 +354,9 @@ export function lightFrameColor(hex: string): string {
 
 /**
  * The least OKLab distance between the pale frames of every two library colors and presets
- * (D32). A one-unit step of each `#rrggbb` channel moves a pale frame by up to about 0.0037, so
- * two frames closer than 0.004 are the same color up to hex rounding.
+ * (D32). The pale band is narrow, so this is less than the distance of the dark window colors.
  */
-export const LIGHT_FRAME_MIN_DISTANCE = 0.004
+export const LIGHT_FRAME_MIN_DISTANCE = 0.012
 
 /** The OKLab (Euclidean) distance between two colors. */
 export function oklabDistance(a: string, b: string): number {
