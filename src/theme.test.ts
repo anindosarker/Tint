@@ -1,5 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { PRESETS, contrast, lightFrameColor, mix, mixOklch, toOklch } from './colors'
+import { PALETTES, appearanceOf, windowLibrary } from './palettes'
 import {
   ACTIVE_TAB_MIN_FILL_CONTRAST,
   LIGHT_ACTIVE_BORDER_MIX,
@@ -342,6 +343,46 @@ test('the dark output is byte for byte the output before the light theme (D26)',
   }
 })
 
+/**
+ * The hash of the dark output (`app + '\n' + terminal` of each color, joined by a line break) of the
+ * 8 presets and of each palette, before D40 (commit 4ba6c0f).
+ */
+const DARK_108: readonly (readonly [string, string])[] = [
+  ['Presets', '133d79e89e92b4'],
+  ['Catppuccin', '111d9a5940cae5'],
+  ['Gruvbox', '03403e79c7e9c2'],
+  ['Nord', '0a2b5001aed0fc'],
+  ['Dracula', '15f506d57d5102'],
+  ['Tokyo Night', '14deb71d457da1'],
+  ['Rosé Pine', '0f14339079906a'],
+  ['Solarized', '071fac241ce9ab'],
+  ['One Dark', '1352cafce6e9e7'],
+  ['Everforest', '1fe3d19b73b8fd'],
+  ['Kanagawa', '171c5ad9027a36'],
+  ['Tomorrow', '1adee117fd474c'],
+  ['Iceberg', '138cb8481cf55e'],
+  ['Oceanic Next', '0343f093c1c39f'],
+  ['Ocean Blue Serenity', '09356df6542aac'],
+  ['Fiery Red Sunset', '15c38dd3ca0cea'],
+  ['Purple Raindrops', '025e5bdc656bc5'],
+  ['Fresh Greens', '012bb9d4ca5460']
+]
+
+test('the dark output of the 8 presets and 100 library colors did not change with the light band of D40', () => {
+  assert.deepEqual(DARK_108.map(([name]) => name), ['Presets', ...PALETTES])
+  for (const [name, hash] of DARK_108) {
+    const colors =
+      name === 'Presets'
+        ? PRESETS.map((preset) => preset.hex)
+        : windowLibrary().filter((color) => color.palette === name).map((color) => color.applied)
+    const text = colors
+      .map((hex) => appearanceOf(hex, 'dark'))
+      .map(({ app, terminal }) => `${app}\n${terminal}`)
+      .join('\n')
+    assert.equal(hashOf(text), hash, name)
+  }
+})
+
 test('the light base theme is Orca light: base light, white pane, dark text, Tango Light terminal', () => {
   const { app, terminal } = buildAppearance(null, 'light')
   const parsed = parse(app)
@@ -393,22 +434,22 @@ test('a light theme has base light, a light terminal, the same for every color, 
 
 /** The light tokens of Preset Indigo `#44419a` that differ from the light base theme. */
 const LIGHT_INDIGO = {
-  '--sidebar-border': '#8d8fce',
-  '--worktree-sidebar': '#e1e4fb',
-  '--worktree-sidebar-accent': '#d8dbf1',
-  '--worktree-sidebar-border': '#8d8fce',
-  '--worktree-sidebar-section-divider': '#c3c6da',
-  '--worktree-sidebar-ring': '#9596a6',
-  '--split-divider': '#8d8fce',
+  '--sidebar-border': '#8385d2',
+  '--worktree-sidebar': '#d7dbff',
+  '--worktree-sidebar-accent': '#ced2f5',
+  '--worktree-sidebar-border': '#8385d2',
+  '--worktree-sidebar-section-divider': '#babedd',
+  '--worktree-sidebar-ring': '#8e91a8',
+  '--split-divider': '#8385d2',
   '--split-divider-hover': '#44419a',
-  '--tab-bar': '#c9cef8',
-  '--tab-inactive': '#c9cef8',
-  '--tab-inactive-foreground': '#3c3e4a',
+  '--tab-bar': '#b7bdff',
+  '--tab-inactive': '#b7bdff',
+  '--tab-inactive-foreground': '#37394d',
   '--tab-active': '#ffffff',
   '--tab-active-foreground': '#0a0a0a',
   '--tab-active-indicator': '#44419a',
-  '--worktree-sidebar-active': '#c2c3e8',
-  '--worktree-sidebar-active-border': '#8382c1'
+  '--worktree-sidebar-active': '#babceb',
+  '--worktree-sidebar-active-border': '#7f7fc2'
 }
 
 test('a light color frame: the pale tab bar, a lighter tinted surface, a white active tab, dark text (D26, D30)', () => {
@@ -439,7 +480,7 @@ test('a tuned light frame replaces lightFrameColor in light mode only', () => {
   assert.equal(buildAppearance('#44419a', 'dark').app, buildAppearance('#44419a').app)
 })
 
-test('light: every checked pair at 4.5, the active tab lighter than the inactive tabs, its line at 4 (D26)', () => {
+test('light: every checked pair at 4.5, a white active tab, its line at 4, for a spread of custom colors (D26, D40)', () => {
   const pairs = [
     ['--tab-inactive', '--tab-inactive-foreground'],
     ['--tab-inactive', '--tab-active-foreground'],
@@ -448,12 +489,15 @@ test('light: every checked pair at 4.5, the active tab lighter than the inactive
     ['--worktree-sidebar-active', '--worktree-sidebar-foreground'],
     ['--worktree-sidebar-accent', '--worktree-sidebar-accent-foreground']
   ]
-  for (const color of [...PRESETS.map((preset) => preset.hex), '#ffff00', '#777777', '#ffffff', '#000000', '#000080', '#cba6f7']) {
+  // 6 steps of each channel: 216 colors from black to white.
+  const steps = ['00', '33', '66', '99', 'cc', 'ff']
+  const spread = steps.flatMap((red) => steps.flatMap((green) => steps.map((blue) => `#${red}${green}${blue}`)))
+  for (const color of [...PRESETS.map((preset) => preset.hex), ...spread, '#777777', '#000080', '#cba6f7']) {
     const tokens = tokensOf(buildAppearance(color, 'light').app)
     for (const [surface, text] of pairs) {
       assert.ok(contrast(tokens[surface], tokens[text]) >= 4.5, `${color} ${surface} ${text}`)
     }
-    assert.notEqual(tokens['--tab-active'], tokens['--tab-inactive'], `${color} active tab differs`)
+    assert.equal(tokens['--tab-active'], '#ffffff', `${color} white active tab`)
     assert.ok(toOklch(tokens['--tab-active'])[0] > toOklch(tokens['--tab-inactive'])[0], `${color} active tab lighter`)
     assert.ok(contrast(tokens['--tab-active-indicator'], tokens['--tab-active']) >= LIGHT_MIN_INDICATOR_CONTRAST, `${color} line`)
     assert.ok(contrast(tokens['--foreground'], tokens['--worktree-sidebar']) >= 4.5, `${color} status bar text`)

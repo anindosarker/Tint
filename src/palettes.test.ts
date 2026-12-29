@@ -695,18 +695,17 @@ test('light: every preset and library color passes every checked pair, a white a
   }
 })
 
-test('light: the frame is lightFrameColor of the applied color, or a tuned lightFrame in the pale band (D26)', () => {
+test('light: the frame is lightFrameColor of the applied color, or a tuned lightFrame in the light band (D26, D40)', () => {
   for (const color of windowLibrary()) {
     const frame = lightFrameOf(color.applied)
     if (color.lightFrame) {
       assert.equal(frame, color.lightFrame, fullName(color))
       assert.match(color.lightFrame, /^#[0-9a-f]{6}$/)
-      // The D26 band: L about 0.85 to 0.92, chroma at most LIGHT_FRAME_MAX_CHROMA (hex rounding
-      // slack), the hue within 25 degrees of the applied color.
+      // The D40 band: L 0.78 to 0.93, chroma at most 0.11, the hue within 25 degrees of the applied color.
       const [lightness, chroma, hue] = toOklch(color.lightFrame)
       const name = fullName(color)
-      assert.ok(lightness >= 0.85 && lightness <= LIGHT_FRAME_MAX_LIGHTNESS, `${name} tuned light frame lightness ${lightness}`)
-      assert.ok(chroma <= LIGHT_FRAME_MAX_CHROMA + 0.002, `${name} tuned light frame chroma ${chroma}`)
+      assert.ok(lightness >= LIGHT_FRAME_MIN_LIGHTNESS && lightness <= LIGHT_FRAME_MAX_LIGHTNESS, `${name} tuned light frame lightness ${lightness}`)
+      assert.ok(chroma <= LIGHT_FRAME_MAX_CHROMA, `${name} tuned light frame chroma ${chroma}`)
       const gap = Math.abs(((hue - toOklch(color.applied)[2] + 540) % 360) - 180)
       assert.ok(gap <= 25, `${name} tuned light frame hue gap ${gap}`)
     } else {
@@ -720,7 +719,9 @@ test('light: the frame is lightFrameColor of the applied color, or a tuned light
 })
 
 test('light: a tuned library color after one Lighten or Darken keeps the hue and chroma of its tuned frame (D31)', () => {
-  for (const name of ['One Dark Cyan', 'Rosé Pine Love', 'Everforest Red']) {
+  const tunedColors = windowLibrary().filter((color) => color.lightFrame).map(fullName)
+  assert.ok(tunedColors.length > 0)
+  for (const name of tunedColors) {
     const color = windowLibrary().find((entry) => fullName(entry) === name)
     assert.ok(color?.lightFrame, `${name} has a tuned light frame`)
     const [, tunedChroma, tunedHue] = toOklch(color.lightFrame)
@@ -763,7 +764,7 @@ test('light: a color with no origin, or an untuned origin, gets the computed lig
   assert.equal(lightFrameOf('#ff6600', '#123456'), lightFrameColor('#ff6600'))
 })
 
-test('light: every two library colors and presets get pale frames at least LIGHT_FRAME_MIN_DISTANCE apart (D32)', () => {
+test('light: every two library colors and presets get light frames at least LIGHT_FRAME_MIN_DISTANCE apart (D32, D40)', () => {
   const frames = [
     ...PRESETS.map((preset) => [preset.name, lightFrameOf(preset.hex)]),
     ...windowLibrary().map((color) => [fullName(color), lightFrameOf(color.applied)])
@@ -777,7 +778,7 @@ test('light: every two library colors and presets get pale frames at least LIGHT
       assert.ok(distance >= LIGHT_FRAME_MIN_DISTANCE, `${nameA} ${frameA} and ${nameB} ${frameB} distance ${distance}`)
     }
   }
-  assert.equal(LIGHT_FRAME_MIN_DISTANCE, 0.012)
+  assert.equal(LIGHT_FRAME_MIN_DISTANCE, 0.02)
   // A pair that shared one frame before D32 (Kanagawa Surimi Orange of the other pair left).
   assert.notEqual(lightFrameOf(named('Catppuccin Red').applied), lightFrameOf(named('Solarized Red').applied))
   assert.equal(oklabDistance('#f6c3c2', '#f6c3c2'), 0)
