@@ -505,6 +505,20 @@ export function tipMarkup(text: string, keys: string | undefined): string {
   return `<span class="tip-text">${escapeHtml(text)}</span>${caps}`
 }
 
+/** What `closeTipOnEscape` needs of `document` (a stub in the tests). */
+export interface KeyTarget {
+  addEventListener(type: 'keydown', listener: (event: { readonly key: string }) => void, capture: boolean): void
+}
+
+/**
+ * Runs `dismiss` once for each Escape, wherever the focus is: a tooltip under the pointer also shows
+ * while the focus is on the page body, outside the panel's own element. In the capture phase, so the
+ * tooltip is gone before the same press closes a form and draws the panel again.
+ */
+export function closeTipOnEscape(page: KeyTarget, dismiss: () => void): void {
+  page.addEventListener('keydown', (event) => event.key === 'Escape' && dismiss(), true)
+}
+
 /** The space between a tooltip and its button, and between a tooltip and the panel edge, in pixels. */
 const TIP_GAP = 6
 const TIP_MARGIN = 8

@@ -12,6 +12,7 @@ import {
   answered,
   centerOf,
   clearNote,
+  closeTipOnEscape,
   copied,
   customPickerValue,
   failed,
@@ -450,7 +451,6 @@ root.addEventListener('change', (event) => {
 root.addEventListener('keydown', (event) => {
   const target = event.target as HTMLElement
   if (event.key === 'Escape') {
-    dismissTip()
     // Before the arrow keys, so Escape on a favorite tile also closes the form.
     if (view.confirmReset && target.closest('[data-form="reset"]')) {
       event.preventDefault()
@@ -530,6 +530,7 @@ document.addEventListener('mousemove', ({ clientX: x, clientY: y }) => {
     tipDone = null
   }
 })
+closeTipOnEscape(document, dismissTip)
 window.addEventListener('scroll', hideTip, { passive: true })
 window.addEventListener('blur', hideTip)
 
