@@ -12,6 +12,7 @@ import {
   THEME_SETTLE_MS,
   answered,
   centerOf,
+  closeTipOnEscape,
   customPickerValue,
   escapeHtml,
   failed,
@@ -1103,6 +1104,41 @@ test('the tooltip shows the text and one key cap for each key', () => {
   )
   assert.equal(tipMarkup('Random color', undefined), '<span class="tip-text">Random color</span>')
   assert.equal(tipMarkup('<b>', undefined), '<span class="tip-text">&lt;b&gt;</span>')
+})
+
+test('Escape closes the tooltip wherever the focus is, once and before the panel handles the press', () => {
+  // The page as a path of elements: a press runs the capture listeners from the document down to its
+  // target, then the others back up.
+  type Listener = (event: { readonly key: string }) => void
+  const element = () => {
+    const listeners: { listener: Listener; capture: boolean }[] = []
+    return {
+      listeners,
+      addEventListener: (_type: 'keydown', listener: Listener, capture: boolean) => void listeners.push({ listener, capture })
+    }
+  }
+  const [page, body, root, tile] = [element(), element(), element(), element()]
+  const pressKey = (key: string, path: ReturnType<typeof element>[]): void => {
+    const run = (item: ReturnType<typeof element>, capture: boolean) =>
+      item.listeners.filter((entry) => entry.capture === capture).forEach((entry) => entry.listener({ key }))
+    path.forEach((item) => run(item, true))
+    ;[...path].reverse().forEach((item) => run(item, false))
+  }
+  const ran: string[] = []
+  const tip = { hidden: false }
+  root.addEventListener('keydown', () => void ran.push('panel'), false)
+  closeTipOnEscape(page, () => {
+    tip.hidden = true
+    ran.push('tooltip')
+  })
+  pressKey('a', [page, body])
+  assert.ok(!tip.hidden, 'another key keeps it')
+  pressKey('Escape', [page, body])
+  assert.ok(tip.hidden, 'a hover tooltip with the focus on the body')
+  assert.deepEqual(ran, ['tooltip'])
+  ran.length = 0
+  pressKey('Escape', [page, body, root, tile])
+  assert.deepEqual(ran, ['tooltip', 'panel'], 'once, and first')
 })
 
 test('the tooltip stays inside the panel, below its button or above it at the bottom', () => {

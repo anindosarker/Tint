@@ -1,8 +1,9 @@
 import { assert, test } from 'orca/testing'
-import { PRESETS, contrast, lightFrameColor, mix, mixOklch, toOklch } from './colors'
+import { PRESETS, contrast, lightFrameColor, mix, mixOklch, oklabDistance, toOklch } from './colors'
 import { PALETTES, appearanceOf, windowLibrary } from './palettes'
 import {
   ACTIVE_TAB_MIN_FILL_CONTRAST,
+  ACTIVE_TAB_PANE_STEP,
   LIGHT_ACTIVE_BORDER_MIX,
   LIGHT_ACTIVE_CARD_MIX,
   LIGHT_LINE_MIX,
@@ -114,10 +115,10 @@ test('a color changes exactly the 16 color tokens, with the expected values', ()
     '--split-divider': '#320d9e',
     '--split-divider-hover': '#654ab6',
     '--tab-bar': '#320d9e',
-    // The sidebar shade, 3% lighter: no active tab is dark enough for the sidebar shade itself.
-    '--tab-inactive': '#322852',
-    '--tab-inactive-foreground': '#c2bfcb',
-    '--tab-active': '#0b0b0d',
+    // A little lighter than the sidebar shade: the active tab needs room for its tint.
+    '--tab-inactive': '#372c56',
+    '--tab-inactive-foreground': '#c3c0cc',
+    '--tab-active': '#15111f',
     '--tab-active-foreground': '#ffffff',
     '--tab-active-indicator': '#846ec5',
     '--worktree-sidebar-active': '#402f72',
@@ -184,10 +185,12 @@ test('the inactive tabs of a preset have the sidebar shade and the active tab a 
   for (const color of PRESETS.map((preset) => preset.hex)) {
     const tokens = tokensOf(buildAppearance(color).app)
     assert.equal(tokens['--tab-bar'], color, `${color} tab bar`)
-    assert.equal(tokens['--tab-inactive'], tokens['--worktree-sidebar'], `${color} inactive tab`)
+    // Crimson is so dark that its inactive tabs are 1% lighter, which leaves room for the tint below.
+    const inactive = mix(tokens['--worktree-sidebar'], '#ffffff', color === '#8b2b42' ? 0.01 : 0)
+    assert.equal(tokens['--tab-inactive'], inactive, `${color} inactive tab`)
     assert.ok(contrast(tokens['--tab-active'], tokens['--tab-inactive']) >= ACTIVE_TAB_MIN_FILL_CONTRAST, `${color} fill contrast`)
     assert.ok(contrast(tokens['--tab-active'], '#ffffff') > contrast(tokens['--tab-inactive'], '#ffffff'), `${color} active tab darker`)
-    assert.notEqual(tokens['--tab-active'], tokens['--background'], `${color} not the pane color`)
+    assert.ok(oklabDistance(tokens['--tab-active'], tokens['--background']) >= ACTIVE_TAB_PANE_STEP, `${color} not the pane color`)
     assert.equal(tokens['--tab-active-foreground'], '#ffffff', `${color} active text`)
     assert.ok(contrast(tokens['--tab-active'], tokens['--tab-active-foreground']) >= 4.5, `${color} active text`)
     assert.ok(contrast(tokens['--tab-active-indicator'], tokens['--tab-active']) >= 3, `${color} line`)
@@ -269,7 +272,7 @@ const DARK_BEFORE: readonly (readonly [string, string])[] = [
   ['#2b6a3a', '179640da7733f2'], // Preset Forest
   ['#753c86', '0709178934dfba'], // Preset Plum
   ['#a3431b', '1fc2b173027ebc'], // Preset Rust
-  ['#8b2b42', '1cd74f63e3df60'], // Preset Crimson
+  ['#8b2b42', '07fca7d095a5a8'], // Preset Crimson
   ['#0b6e6e', '1142f9096bb83e'], // Preset Teal
   ['#8a6d0b', '02af164a3b4dee'], // Preset Gold
   ['#6c50a3', '069a113f4dacd9'], // Catppuccin Mauve
@@ -278,7 +281,7 @@ const DARK_BEFORE: readonly (readonly [string, string])[] = [
   ['#347426', '084f831f617400'], // Catppuccin Green
   ['#006787', '04391d7955dbf3'], // Catppuccin Sapphire
   ['#3860ac', '0ac6d0fc5fdf40'], // Catppuccin Blue
-  ['#8b2d25', '012eff9b486f70'], // Gruvbox Red
+  ['#8b2d25', '0d1de8bacbb6e9'], // Gruvbox Red
   ['#55660c', '04b9f485825e7b'], // Gruvbox Green
   ['#076678', '1a9dd708b6048d'], // Gruvbox Blue
   ['#8f3f71', '1e949d566bfd75'], // Gruvbox Purple
@@ -336,8 +339,8 @@ const DARK_BEFORE: readonly (readonly [string, string])[] = [
   ['#cba6f7', '1f98ffd6de6293'], // custom
   ['#ffffff', '1154311519e2d6'], // custom
   ['#777777', '1ca62578635dac'], // custom
-  ['#000000', '132f7b4959bad1'], // custom
-  ['#000080', '0d43ec76468c07'], // custom
+  ['#000000', '1551c3184c2ed4'], // custom
+  ['#000080', '0ce96597ea226a'], // custom
   ['#123456', '035421dfc433ce'], // custom
 ]
 

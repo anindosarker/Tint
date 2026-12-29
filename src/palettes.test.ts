@@ -40,6 +40,7 @@ import {
 } from './palettes'
 import {
   ACTIVE_TAB_MIN_FILL_CONTRAST,
+  ACTIVE_TAB_PANE_STEP,
   LIGHT_MIN_INDICATOR_CONTRAST,
   TAB_BAR_MIN_STEP,
   blendAppearance,
@@ -364,6 +365,11 @@ test('a library color applies its official light theme value as it is; only Nord
 
 /** The library colors whose sidebar shade is too dark or too near the color for the inactive tabs. */
 const LIGHTER_TABS = [
+  'Crimson',
+  'Dracula Pink',
+  'Fiery Red Sunset Red',
+  'Ocean Blue Serenity Navy',
+  'Purple Raindrops Purple',
   'Gruvbox Red',
   'Fiery Red Sunset Maroon',
   'Purple Raindrops Indigo',
@@ -614,6 +620,43 @@ test('dark: a preset or library color has the sidebar shade as inactive tab and 
   assert.deepEqual(lighter.sort(), [...LIGHTER_TABS].sort())
 })
 
+test('dark: the active tab is a tinted shade, a visible step from the pane color, in the hue of its color (D24)', () => {
+  assert.equal(ACTIVE_TAB_PANE_STEP, 0.05)
+  // Strong dark colors, whose active tab was black.
+  const strong = ['#000080', '#320d9e', '#5a0000', '#4b0082', '#660033', '#003366', '#800020', '#7f0000', '#1a1a2e'].map(
+    (hex): [string, string] => ['custom', hex]
+  )
+  for (const [name, hex] of [...windowColors(), ...strong]) {
+    const tokens = tokensOf(hex)
+    const active = tokens['--tab-active']
+    const distance = oklabDistance(active, tokens['--background'])
+    assert.ok(distance >= ACTIVE_TAB_PANE_STEP, `${name} ${hex} active tab ${active} is ${distance} from the pane color`)
+    const [, chroma, hue] = toOklch(tokens['--worktree-sidebar'])
+    const [, activeChroma, activeHue] = toOklch(active)
+    assert.ok(activeChroma >= 0.005, `${name} ${hex} active tab ${active} has a tint`)
+    if (chroma > 0.02) {
+      assert.ok(hueGap(hue, activeHue) <= 10, `${name} ${hex} active tab ${active} keeps the hue`)
+    }
+  }
+  // A gray stays gray, also on a black tab bar, and is no black pane color either.
+  for (const hex of ['#000000', '#101010', '#202020', '#808080', '#ffffff']) {
+    const tokens = tokensOf(hex)
+    assert.ok(toOklch(tokens['--tab-active'])[1] < 0.005, `${hex} stays gray`)
+    assert.ok(oklabDistance(tokens['--tab-active'], tokens['--background']) >= ACTIVE_TAB_PANE_STEP, hex)
+  }
+  // A dull color whose inactive tabs must be lighter than its tab bar cannot have all of it: the active
+  // tab comes nearer to the pane color, and the gray icons and the two tab steps stay.
+  for (const hex of ['#5a402a', '#43453d']) {
+    const tokens = tokensOf(hex)
+    const [inactive, active] = [tokens['--tab-inactive'], tokens['--tab-active']]
+    assert.ok(oklabDistance(active, tokens['--background']) < ACTIVE_TAB_PANE_STEP, `${hex} needs the exception`)
+    assert.notEqual(active, tokens['--background'], hex)
+    assert.ok(contrast(inactive, tokens['--muted-foreground']) >= 3, `${hex} gray icons`)
+    assert.ok(oklabDistance(inactive, hex) >= TAB_BAR_MIN_STEP, `${hex} inactive tab`)
+    assert.ok(contrast(active, inactive) >= ACTIVE_TAB_MIN_FILL_CONTRAST, `${hex} active tab`)
+  }
+})
+
 test('dark and light: each step of a fade between two colors keeps every checked pair at 4.5, dark also a clear active tab (D36, D38, D42)', () => {
   const steps = Array.from({ length: FADE_STEPS - 1 }, (_, index) => (index + 1) / FADE_STEPS)
   for (const mode of ['dark', 'light'] as const) {
@@ -673,11 +716,11 @@ test('dark: a very dark color gets lighter inactive tabs and a darker active tab
   assert.deepEqual(shades, {
     '#5a2030': '#4e3f43 #342529',
     '#242352': '#373744 #1b1b23',
-    '#1a1a2e': '#2e2e33 #0a0a0a',
+    '#1a1a2e': '#34343a #161619',
     '#2a2a2a': '#3f3f3f #171717',
-    '#202020': '#343434 #0d0d0d',
-    '#101010': '#2f2f2f #0c0c0c',
-    '#000000': '#2f2f2f #0c0c0c'
+    '#202020': '#343434 #151515',
+    '#101010': '#343434 #151515',
+    '#000000': '#343434 #151515'
   })
   // The light theme has no such step: its active tab is the white pane (D30).
   for (const hex of ['#242352', '#000000']) {
