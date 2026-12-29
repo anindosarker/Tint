@@ -107,7 +107,7 @@ The panel changes the colors and the favorites through the plugin's worker, the 
 
 ![An Orca window in light mode, tinted Catppuccin Mauve](assets/screenshots/windows-light.png)
 
-Tint has a light theme too: a white center pane, dark text, Orca's default light terminal colors, and a pale shade of the workspace color for the tab bar, the sidebar and the status bar. The active tab is a lighter tinted shade than the other tabs.
+Tint has a light theme too: a white center pane, dark text, Orca's default light terminal colors, and a light shade of the workspace color for the tab bar and the other tabs; the sidebar and the status bar get a lighter shade of it. The active tab is white, like the center pane below it. A dark color gets a deeper shade than a bright one, and a vivid color a stronger one than a dusty one, so that two workspaces look different: the shades of every two library colors and presets differ by a step the eye can see (at least 0.02 in OKLab distance).
 
 Tint follows the light or dark mode you pick in Orca. How it does that depends on your Orca version:
 

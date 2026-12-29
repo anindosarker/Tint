@@ -310,27 +310,46 @@ export function frameColor(hex: string): string {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The pale frame of the light theme (D26).
+// The frame of the light theme (D26, D40).
 
 /**
- * The pale frame band of the light theme (D26): OKLCH lightness 0.86 to 0.92 and chroma at most
- * 0.06, softer than the dark band. A color moved into the band keeps half its chroma
- * (`LIGHT_FRAME_CHROMA_SCALE`), so a dusty color stays dusty next to a vivid one of the same hue.
- * Named so the judge loop of D26 can tune them.
+ * The frame band of the light theme (D40): OKLCH lightness 0.78 to 0.93 and chroma at most 0.11. A
+ * frame gets 0.7 of the chroma of its color (`LIGHT_FRAME_CHROMA_SCALE`), so a dusty color stays
+ * dusty next to a vivid one of the same hue.
  */
-export const LIGHT_FRAME_MIN_LIGHTNESS = 0.86
-export const LIGHT_FRAME_MAX_LIGHTNESS = 0.92
-export const LIGHT_FRAME_MAX_CHROMA = 0.06
-export const LIGHT_FRAME_CHROMA_SCALE = 0.5
+export const LIGHT_FRAME_MIN_LIGHTNESS = 0.78
+export const LIGHT_FRAME_MAX_LIGHTNESS = 0.93
+export const LIGHT_FRAME_MAX_CHROMA = 0.11
+export const LIGHT_FRAME_CHROMA_SCALE = 0.7
 
-/** True when the OKLCH color is in the pale frame band. */
+/**
+ * How the lightness of a color spreads over the band: [OKLCH lightness of the color, of its frame],
+ * straight between two points. The presets and the library colors lie between 0.3 and 0.9, so they
+ * get nearly the whole band; a darker or lighter custom color still gets a frame of its own.
+ */
+const LIGHT_FRAME_SPREAD: readonly (readonly [number, number])[] = [
+  [0, LIGHT_FRAME_MIN_LIGHTNESS],
+  [0.3, 0.79],
+  [0.9, 0.92],
+  [1, LIGHT_FRAME_MAX_LIGHTNESS]
+]
+
+/** The lightness of the light frame of a color with OKLCH lightness `lightness`. */
+function spreadLightness(lightness: number): number {
+  const value = Math.min(1, Math.max(0, lightness))
+  const end = Math.max(1, LIGHT_FRAME_SPREAD.findIndex(([from]) => value <= from))
+  const [[x0, y0], [x1, y1]] = [LIGHT_FRAME_SPREAD[end - 1], LIGHT_FRAME_SPREAD[end]]
+  return y0 + ((value - x0) / (x1 - x0)) * (y1 - y0)
+}
+
+/** True when the OKLCH color is in the light frame band. */
 const inLightBand = ([lightness, chroma]: Oklch): boolean =>
   lightness >= LIGHT_FRAME_MIN_LIGHTNESS && lightness <= LIGHT_FRAME_MAX_LIGHTNESS && chroma <= LIGHT_FRAME_MAX_CHROMA
 
 /**
- * `hex` as the pale frame color of the light theme (D26): the OKLCH lightness is set into the
- * band 0.86 to 0.92, the chroma is halved and capped at 0.06; the hue stays, and the chroma is
- * lowered more only where sRGB needs it. A color already in the band comes back unchanged.
+ * `hex` as the frame color of the light theme (D26, D40): the OKLCH lightness is spread over the band
+ * 0.78 to 0.93, so a dark color gets a deeper frame than a bright one; the chroma is 0.7 of the
+ * color's and at most 0.11; the hue stays, and the chroma is lowered more only where sRGB needs it.
  */
 export function lightFrameColor(hex: string): string {
   const parsed = parseHex(hex)
@@ -338,13 +357,11 @@ export function lightFrameColor(hex: string): string {
     throw new Error(`Not a hex color: ${hex}`)
   }
   const [lightness, chroma, hue] = toOklch(parsed)
-  if (inLightBand([lightness, chroma, hue])) {
-    return parsed
-  }
+  const spread = spreadLightness(lightness)
   // Rounding to 8 bits can move the color a little past an edge: step inside until it fits.
   let result = parsed
   for (let nudge = 0; nudge <= 0.02; nudge += 0.001) {
-    const target = Math.min(LIGHT_FRAME_MAX_LIGHTNESS - nudge, Math.max(LIGHT_FRAME_MIN_LIGHTNESS + nudge, lightness))
+    const target = Math.min(LIGHT_FRAME_MAX_LIGHTNESS - nudge, Math.max(LIGHT_FRAME_MIN_LIGHTNESS + nudge, spread))
     result = fromOklch([target, Math.min(chroma * LIGHT_FRAME_CHROMA_SCALE, LIGHT_FRAME_MAX_CHROMA - nudge), hue])
     if (inLightBand(toOklch(result))) {
       break
@@ -354,10 +371,10 @@ export function lightFrameColor(hex: string): string {
 }
 
 /**
- * The least OKLab distance between the pale frames of every two library colors and presets
- * (D32). The pale band is narrow, so this is less than the distance of the dark window colors.
+ * The least OKLab distance between the light frames of every two library colors and presets (D32,
+ * D40): about the step that an eye can just see.
  */
-export const LIGHT_FRAME_MIN_DISTANCE = 0.012
+export const LIGHT_FRAME_MIN_DISTANCE = 0.02
 
 /** The OKLab (Euclidean) distance between two colors. */
 export function oklabDistance(a: string, b: string): number {
@@ -369,16 +386,17 @@ export function oklabDistance(a: string, b: string): number {
 }
 
 /**
- * The pale frame of a color stepped by Lighten or Darken from a library color with a tuned light
+ * The light frame of a color stepped by Lighten or Darken from a library color with a tuned light
  * frame (D31): the hue and chroma of `tuned` (the tuned `lightFrame` of the library color whose
- * applied color is `base`); only the OKLCH lightness follows the step from `base` to `hex`,
- * clamped into the pale frame band of D26. The chroma is lowered only where sRGB needs it.
+ * applied color is `base`); only the OKLCH lightness follows the step from `base` to `hex`, spread
+ * over the band as in `lightFrameColor` and clamped into it (D40). The chroma is lowered only
+ * where sRGB needs it.
  */
 export function steppedLightFrameColor(hex: string, base: string, tuned: string): string {
   const [stepped] = toOklch(hex)
   const [from] = toOklch(base)
   const [lightness, chroma, hue] = toOklch(tuned)
-  const target = lightness + stepped - from
+  const target = lightness + spreadLightness(stepped) - spreadLightness(from)
   // Rounding to 8 bits can move the color a little past an edge: step inside until it fits.
   let result = tuned
   for (let nudge = 0; nudge <= 0.02; nudge += 0.001) {
