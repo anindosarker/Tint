@@ -81,7 +81,7 @@ function run(state: ViewState, ...actions: Action[]) {
   return outcome
 }
 
-test('the markup for Ocean shows the workspace, the swatch, 8 favorites and 60 library colors', () => {
+test('the markup for Ocean shows the workspace, the swatch, 8 favorites and 100 library colors', () => {
   const html = markup(view(OCEAN))
   assert.match(html, /<p class="workspace"[^>]*>orca-plugin-root<\/p>/)
   assert.match(html, /<div class="current" data-swatch="#1a6e9c"><span class="big" data-ink="#ffffff">Ocean<\/span><span class="small mono" data-ink="#ffffff">#1a6e9c<\/span><\/div>/)
@@ -96,7 +96,7 @@ test('the markup for Ocean shows the workspace, the swatch, 8 favorites and 60 l
   }
 
   const dots = buttons(html).filter((tag) => tag.includes('data-action="library"'))
-  assert.equal(dots.length, 60)
+  assert.equal(dots.length, 100)
   assert.deepEqual(
     dots.map(labelOf),
     windowLibrary().map((color) => `${color.palette} ${color.name} ${color.applied}`)
@@ -300,7 +300,7 @@ test('no workspace: the box, every control but the light and dark button disable
   const html = markup(view(NO_WORKSPACE))
   assert.match(html, /<div class="placeholder tall">No workspace is active\.<\/div>/)
   const all = controls(html)
-  assert.ok(all.length >= 60 + 8 + 6 + 4)
+  assert.ok(all.length >= 100 + 8 + 6 + 4)
   assert.deepEqual(
     all.filter((tag) => !isDisabled(tag)),
     [withLabel(html, 'Switch to light mode')],
@@ -337,7 +337,7 @@ test('no color: the box, and the color controls disabled', () => {
 test('loading: the box, the library drawn, every control disabled', () => {
   const html = markup(INITIAL)
   assert.match(html, /Loading the workspace color/)
-  assert.equal(buttons(html).filter((tag) => tag.includes('data-action="library"')).length, 60)
+  assert.equal(buttons(html).filter((tag) => tag.includes('data-action="library"')).length, 100)
   assert.deepEqual(controls(html).filter((tag) => !isDisabled(tag)), [])
   assert.equal(press(INITIAL, { type: 'random' }).request, undefined)
 })
@@ -418,7 +418,10 @@ test('arrow keys, Home and End move in the favorites grid and the library', () =
   assert.equal(navTarget('library', 2, 'ArrowDown'), 8)
   assert.equal(navTarget('library', 8, 'ArrowUp'), 2)
   assert.equal(navTarget('library', 8, 'End'), 11)
-  assert.equal(navTarget('library', 59, 'ArrowDown'), 59)
+  // From a row of 6 (Kanagawa) to a row of 4 (Tomorrow): its last color.
+  assert.equal(navTarget('library', 59, 'ArrowDown'), 63)
+  assert.equal(navTarget('library', 63, 'ArrowUp'), 57)
+  assert.equal(navTarget('library', 99, 'ArrowDown'), 99)
 })
 
 test('the Tab order of the controls follows module 1.6.9', () => {

@@ -26,7 +26,7 @@ export interface LibraryColor {
   readonly light: string
   /**
    * The accent of the same name in the palette's light theme, `#rrggbb` in lower case; the window
-   * gets this color (D15). Solarized and Nord have one set of accents, so `deep` is `light`.
+   * gets this color (D15). A palette with one set of colors (`oneSet`) has the same value in both.
    */
   readonly deep: string
   /**
@@ -48,10 +48,17 @@ export const PALETTES = [
   'Solarized',
   'One Dark',
   'Everforest',
-  'Kanagawa'
+  'Kanagawa',
+  'Tomorrow',
+  'Iceberg',
+  'Oceanic Next',
+  'Ocean Blue Serenity',
+  'Fiery Red Sunset',
+  'Purple Raindrops',
+  'Fresh Greens'
 ] as const
 
-/** A color of a palette with one set of accents for both themes: its deep value is `light` (D15). */
+/** A color of a palette with one set of colors for both themes: its deep value is `light` (D15). */
 const oneSet = (palette: string, name: string, hex: string): LibraryColor => ({ palette, name, light: hex, deep: hex })
 
 /**
@@ -146,7 +153,59 @@ export const LIBRARY: readonly LibraryColor[] = [
   { palette: 'Kanagawa', name: 'Wave Aqua', light: '#7aa89f', deep: '#597b75', lightFrame: '#c8dad7' },
   { palette: 'Kanagawa', name: 'Autumn Red', light: '#c34043', deep: '#c84053', lightFrame: '#ffcbd3' },
   { palette: 'Kanagawa', name: 'Autumn Green', light: '#76946a', deep: '#6f894e', lightFrame: '#cedcbe' },
-  { palette: 'Kanagawa', name: 'Oni Violet 2', light: '#b8b4d0', deep: '#5d57a3', lightFrame: '#d6d6ff' }
+  { palette: 'Kanagawa', name: 'Oni Violet 2', light: '#b8b4d0', deep: '#5d57a3', lightFrame: '#d6d6ff' },
+  // Tomorrow: light = Tomorrow Night, deep = Tomorrow. Red, Orange and Aqua are too close to other
+  // library colors (D41).
+  // Source: https://raw.githubusercontent.com/chriskempson/tomorrow-theme/master/vim/colors/Tomorrow-Night.vim
+  // and https://raw.githubusercontent.com/chriskempson/tomorrow-theme/master/vim/colors/Tomorrow.vim
+  { palette: 'Tomorrow', name: 'Yellow', light: '#f0c674', deep: '#eab700', lightFrame: '#ede6b9' },
+  { palette: 'Tomorrow', name: 'Green', light: '#b5bd68', deep: '#718c00', lightFrame: '#d7eccc' },
+  { palette: 'Tomorrow', name: 'Blue', light: '#81a2be', deep: '#4271ae', lightFrame: '#d1dff2' },
+  { palette: 'Tomorrow', name: 'Purple', light: '#b294bb', deep: '#8959a8', lightFrame: '#f6d1f2' },
+  // Iceberg: light = the dark theme, deep = the light theme, the terminal colors 1 to 6 of each.
+  // Source: https://raw.githubusercontent.com/cocopon/iceberg.vim/master/colors/iceberg.vim
+  { palette: 'Iceberg', name: 'Red', light: '#e27878', deep: '#cc517a', lightFrame: '#fed8e7' },
+  { palette: 'Iceberg', name: 'Green', light: '#b4be82', deep: '#668e3d', lightFrame: '#d7e7bc' },
+  { palette: 'Iceberg', name: 'Orange', light: '#e2a478', deep: '#c57339', lightFrame: '#f6e0c9' },
+  { palette: 'Iceberg', name: 'Blue', light: '#84a0c6', deep: '#2d539e', lightFrame: '#d0ddff' },
+  { palette: 'Iceberg', name: 'Purple', light: '#a093c7', deep: '#7759b4', lightFrame: '#eedcf4' },
+  { palette: 'Iceberg', name: 'Cyan', light: '#89b8c2', deep: '#3f83a6', lightFrame: '#c3e3ee' },
+  // Oceanic Next: base08 to base0F, one set of accents. Green (base0B) is too close to Nord Green (D41).
+  // Source: https://raw.githubusercontent.com/voronianski/oceanic-next-color-scheme/master/README.md
+  { ...oneSet('Oceanic Next', 'Red', '#ec5f67'), lightFrame: '#f3d1d6' },
+  { ...oneSet('Oceanic Next', 'Orange', '#f99157'), lightFrame: '#ffdbbc' },
+  { ...oneSet('Oceanic Next', 'Yellow', '#fac863'), lightFrame: '#e9dec2' },
+  { ...oneSet('Oceanic Next', 'Teal', '#5fb3b3'), lightFrame: '#c8ecf1' },
+  { ...oneSet('Oceanic Next', 'Blue', '#6699cc'), lightFrame: '#ccdae8' },
+  oneSet('Oceanic Next', 'Purple', '#c594c5'),
+  { ...oneSet('Oceanic Next', 'Brown', '#ab7967'), lightFrame: '#e2dad5' },
+  // Four palettes of the Coolors page, one set of colors each. Coolors names only the palette, so the
+  // color names are Tint's. The colors too pale, too dark or too close to others are left out (D41).
+  // Source: https://coolors.co/palettes/popular (the Ocean Blue Serenity of 9 colors, Fiery Red
+  // Sunset, Purple Raindrops, and the Fresh Greens of 9 colors)
+  { ...oneSet('Ocean Blue Serenity', 'Navy', '#023e8a'), lightFrame: '#c6e8ff' },
+  { ...oneSet('Ocean Blue Serenity', 'Blue', '#0077b6'), lightFrame: '#b9edff' },
+  { ...oneSet('Ocean Blue Serenity', 'Cyan', '#00b4d8'), lightFrame: '#a8e2ea' },
+  { ...oneSet('Ocean Blue Serenity', 'Sky', '#48cae4'), lightFrame: '#b1eaf2' },
+  { ...oneSet('Fiery Red Sunset', 'Maroon', '#6a040f'), lightFrame: '#ffd5c2' },
+  { ...oneSet('Fiery Red Sunset', 'Red', '#d00000'), lightFrame: '#ffd4d9' },
+  { ...oneSet('Fiery Red Sunset', 'Orange', '#e85d04'), lightFrame: '#fbdbd4' },
+  { ...oneSet('Fiery Red Sunset', 'Tangerine', '#f48c06'), lightFrame: '#f2d4ca' },
+  { ...oneSet('Fiery Red Sunset', 'Amber', '#faa307'), lightFrame: '#f1d9b0' },
+  { ...oneSet('Fiery Red Sunset', 'Yellow', '#ffba08'), lightFrame: '#e4deb1' },
+  { ...oneSet('Purple Raindrops', 'Pink', '#f72585'), lightFrame: '#f2d5e7' },
+  { ...oneSet('Purple Raindrops', 'Magenta', '#b5179e'), lightFrame: '#f7d8fd' },
+  { ...oneSet('Purple Raindrops', 'Purple', '#7209b7'), lightFrame: '#dbd9f3' },
+  { ...oneSet('Purple Raindrops', 'Violet', '#560bad'), lightFrame: '#ebd2f8' },
+  { ...oneSet('Purple Raindrops', 'Indigo', '#3a0ca3'), lightFrame: '#e1d7ff' },
+  { ...oneSet('Purple Raindrops', 'Blue', '#3f37c9'), lightFrame: '#e4ddff' },
+  { ...oneSet('Purple Raindrops', 'Sky', '#4895ef'), lightFrame: '#d9e4ff' },
+  { ...oneSet('Fresh Greens', 'Mint', '#95d5b2'), lightFrame: '#d2e8e1' },
+  { ...oneSet('Fresh Greens', 'Jade', '#74c69d'), lightFrame: '#bde8dd' },
+  { ...oneSet('Fresh Greens', 'Emerald', '#52b788'), lightFrame: '#b9f2e7' },
+  { ...oneSet('Fresh Greens', 'Green', '#40916c'), lightFrame: '#cde2d8' },
+  { ...oneSet('Fresh Greens', 'Forest', '#2d6a4f'), lightFrame: '#caeddc' },
+  { ...oneSet('Fresh Greens', 'Pine', '#1b4332'), lightFrame: '#cee4cd' }
 ]
 
 /** The full name of a library color, for example `Catppuccin Mauve`. */
