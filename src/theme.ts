@@ -23,7 +23,10 @@ const WORKTREE_SIDEBAR_FOREGROUND = '#f0f0f0'
 
 /** The contrast Orca requires of a text and its surface; a pair below it loses both tokens. */
 const MIN_CONTRAST = 4.5
-/** The contrast the muted status bar text keeps on the light frame surface; the dark one keeps 4.5 (D42). */
+/**
+ * The contrast the muted status bar text keeps on the light frame surface; the dark one keeps 4.5 (D42).
+ * Also of the gray icons on the dark inactive tabs.
+ */
 export const MIN_MUTED_CONTRAST = 3
 /** The contrast the focus ring keeps against the frame surface. */
 const MIN_RING_CONTRAST = 2
@@ -42,6 +45,12 @@ export const ACTIVE_TAB_MIN_FILL_CONTRAST = 1.46
  * lightness is easy to see.
  */
 export const TAB_BAR_MIN_STEP = 0.08
+/**
+ * The smallest OKLab distance of the dark active tab from the pane color, so that it keeps a visible
+ * tint of the workspace color (D24): the lowest value of the colors that never came near black
+ * (Purple Raindrops Blue `#3f37c9`, 0.051), rounded down so each of them keeps its tabs.
+ */
+export const ACTIVE_TAB_PANE_STEP = 0.05
 
 /** A white line at `alpha` (0 to 255) over `surface`, as one fixed color. */
 const whiteOver = (surface: string, alpha: number): string => mix(surface, '#ffffff', alpha / 255)
@@ -164,39 +173,46 @@ function frameTokens(color: string): Record<string, string> {
 /** Whether the dark tab fills `one` and `other` are at least `ACTIVE_TAB_MIN_FILL_CONTRAST` apart. */
 const distinctFill = (one: string, other: string): boolean => contrast(one, other) >= ACTIVE_TAB_MIN_FILL_CONTRAST
 
+/** `from` mixed toward `end` 1% at a time, `from` itself first. */
+const shadesTo = (from: string, end: string): string[] => Array.from({ length: 101 }, (_, p) => mix(from, end, p / 100))
+
 /**
- * The dark inactive tab fill: `surface` when the pane color, the darkest active tab, is distinct
- * from it and it is `step` away from the tab bar `bar`. Else the nearest darker shade, `surface` mixed
- * toward the pane color, for which both hold, else the nearest lighter one, `surface` mixed toward white.
+ * The dark tab fills for the tab bar `bar`, with `surface` the shade of the left sidebar:
+ * - inactive: `surface` when it is `TAB_BAR_MIN_STEP` away from the bar and leaves room for an active
+ *   tab, else the nearest darker shade that does, else the nearest lighter one (mixed toward white)
+ *   on which the gray icons keep `MIN_MUTED_CONTRAST`;
+ * - active (D24, D29, D42): the lightest darker shade of `surface` that is distinct from the inactive
+ *   tabs, `ACTIVE_TAB_PANE_STEP` away from the pane color and `TAB_BAR_MIN_STEP` away from the bar. On
+ *   a tab bar near black no shade is that far from the bar: there it only has to keep the other two.
+ *
+ * A few dull, dark colors (`#5a402a`) have no such pair, because the inactive tabs must pass the
+ * color of the bar: there the active tab comes nearer to the pane color, as little as needed.
  */
-function inactiveTab(surface: string, bar: string, step: number): string {
-  for (const end of [BACKGROUND, '#ffffff']) {
-    for (let p = 0; p < 100; p += 1) {
-      const value = mix(surface, end, p / 100)
-      if (distinctFill(BACKGROUND, value) && oklabDistance(value, bar) >= step) {
-        return value
-      }
+function tabFills(surface: string, bar: string): { inactive: string; active: string } {
+  const darker = shadesTo(surface, BACKGROUND)
+  const others = [...darker, ...shadesTo(surface, '#ffffff')].filter(
+    (value) =>
+      oklabDistance(value, bar) >= TAB_BAR_MIN_STEP && contrast(value, BASE_TOKENS['--muted-foreground']) >= MIN_MUTED_CONTRAST
+  )
+  for (let step = ACTIVE_TAB_PANE_STEP; step > 0; step -= 0.005) {
+    const shades = darker.filter((value) => oklabDistance(value, BACKGROUND) >= step)
+    const darkest = shades.at(-1)
+    const inactive = darkest && others.find((value) => distinctFill(darkest, value))
+    if (inactive) {
+      const distinct = shades.filter((value) => distinctFill(value, inactive))
+      return { inactive, active: distinct.find((value) => oklabDistance(value, bar) >= TAB_BAR_MIN_STEP) ?? distinct[0] }
     }
   }
-  return surface
+  return distinctFills(surface, surface)
 }
 
 /**
- * The dark active tab fill (D29, D42): `surface`, or the nearest darker shade of the same hue,
- * `surface` mixed toward the pane color, that is distinct from the inactive tabs `inactive` and `step`
- * away from the tab bar `bar`. On a tab bar near black no shade is that far from it: there only the
- * inactive tabs count.
+ * The dark tab fills of a fade step: `inactive`, lighter where not even the pane color is distinct
+ * from it, and `active`, darker until it is distinct from that (D29).
  */
-function activeTab(inactive: string, surface: string, bar: string, step: number): string {
-  for (const least of [step, 0]) {
-    for (let p = 0; p <= 100; p += 1) {
-      const value = mix(surface, BACKGROUND, p / 100)
-      if (distinctFill(value, inactive) && oklabDistance(value, bar) >= least) {
-        return value
-      }
-    }
-  }
-  return BACKGROUND
+function distinctFills(inactive: string, active: string): { inactive: string; active: string } {
+  const other = shadesTo(inactive, '#ffffff').find((value) => distinctFill(BACKGROUND, value)) ?? inactive
+  return { inactive: other, active: shadesTo(active, BACKGROUND).find((value) => distinctFill(value, other)) ?? BACKGROUND }
 }
 
 /**
@@ -213,13 +229,12 @@ export function tabText(surface: string, ink: string = readableOn(surface)): str
  * both tabs are dark enough for white text and mix their text toward white, also where black reads a
  * little better, so that no text jumps from dark to light in a fade:
  * - The inactive tabs have the shade of the left sidebar (`surface`), or a near lighter or darker one
- *   where that is too close to the tab bar or too dark for a darker active tab.
- * - The active tab is a darker shade of the left sidebar (D42).
+ *   where that is too close to the tab bar or too dark for a darker active tab with a visible tint.
+ * - The active tab is a darker shade of the left sidebar (D42), never the black of the pane (D24).
  * - Its line is a light shade of the color: 40% toward white, more until it keeps 3 to 1.
  */
 function tabTokens(color: string, surface: string): Record<string, string> {
-  const inactive = inactiveTab(surface, color, TAB_BAR_MIN_STEP)
-  const active = activeTab(inactive, surface, color, TAB_BAR_MIN_STEP)
+  const { inactive, active } = tabFills(surface, color)
   return {
     '--tab-bar': color,
     '--tab-inactive': inactive,
@@ -436,14 +451,13 @@ function readableStep(tokens: Record<string, string>, dark: boolean): Record<str
   }
   const text = tokens['--tab-active-foreground']
   const keepsText = (surface: string): string => readableMix(surface, tokens['--background'], 0, 100, [[text, MIN_CONTRAST]])
-  const fitted = keepsText(tokens['--tab-inactive'])
-  const inactive = dark ? inactiveTab(fitted, tokens['--tab-bar'], 0) : fitted
-  const active = keepsText(tokens['--tab-active'])
+  const fitted = { inactive: keepsText(tokens['--tab-inactive']), active: keepsText(tokens['--tab-active']) }
+  const { inactive, active } = dark ? distinctFills(fitted.inactive, fitted.active) : fitted
   return {
     ...tokens,
     '--tab-inactive': inactive,
     '--tab-inactive-foreground': readableMix(tokens['--tab-inactive-foreground'], text, 0, 100, [[inactive, MIN_CONTRAST]]),
-    '--tab-active': dark ? activeTab(inactive, active, tokens['--tab-bar'], 0) : active,
+    '--tab-active': active,
     '--worktree-sidebar-active': readableMix(card, tokens['--worktree-sidebar'], 0, 100, [
       [tokens['--worktree-sidebar-foreground'], MIN_CONTRAST]
     ])
