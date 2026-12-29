@@ -130,6 +130,18 @@ function slowReads(module: typeof main, delay: () => number): typeof main {
   } as typeof main
 }
 
+/** Runs `work` while `Math.random` gives `values` one after the other, the last one again at the end. */
+async function withRandom<T>(values: readonly number[], work: () => Promise<T>): Promise<T> {
+  const original = Math.random
+  let index = 0
+  Math.random = () => values[Math.min(index++, values.length - 1)]
+  try {
+    return await work()
+  } finally {
+    Math.random = original
+  }
+}
+
 function only<T>(calls: readonly { method: string; params: unknown }[], method: string): T[] {
   return calls.filter((call) => call.method === method).map((call) => call.params as T)
 }
@@ -340,7 +352,7 @@ test('an empty favorite slot changes nothing and says so', async () => {
   await finish(worker)
 })
 
-test('tint.random stores a library color that differs from the present one and that Orca keeps', async () => {
+test('tint.random stores a library color or any other color, never the present one, that Orca keeps (D39)', async () => {
   const pairs = [
     ['--tab-inactive', '--tab-inactive-foreground'],
     ['--tab-inactive', '--tab-active-foreground'],
@@ -354,14 +366,17 @@ test('tint.random stores a library color that differs from the present one and t
   const { host, mount } = setup({ colors: { 'ws-a': '#44419a' }, initial: workspace('ws-a') })
   const { worker, after } = await mount()
   let present = '#44419a'
+  let named = 0
   for (let i = 0; i < 200; i += 1) {
     const line = await worker.command('tint.random')
     const stored = (host.data().storage.colors as Record<string, string>)['ws-a']
     assert.match(stored, /^#[0-9a-f]{6}$/)
     assert.notEqual(stored, present)
-    // Only library colors, as applied (after any darkening).
-    assert.ok(library.has(stored), `${stored} is a library color`)
-    assert.equal(line, `Tint: orca-plugin-root is now ${library.get(stored)}.`)
+    // A library color shows its name, any other color its hex value.
+    const label = library.get(stored) ?? stored
+    assert.equal(line, `Tint: orca-plugin-root is now ${label}.`)
+    assert.equal(lastStatus(host).text, `● ${label}`)
+    named += library.has(stored) ? 1 : 0
     seen.add(stored)
     const applies = darkApplies(after())
     const tokens = tokensOf(applies[applies.length - 1])
@@ -380,8 +395,7 @@ test('tint.random stores a library color that differs from the present one and t
     present = stored
   }
   assert.ok(seen.size > 30, `${seen.size} different colors in 200 picks`)
-  // The status bar names the library color.
-  assert.equal(lastStatus(host).text, `● ${library.get(present)}`)
+  assert.ok(named > 50 && named < 150, `${named} library colors in 200 picks`)
   await finish(worker)
 })
 
@@ -942,7 +956,8 @@ test('every library color applied by tint.random shows its official color as --t
   const { host, mount } = setup({ colors: { 'ws-a': '#44419a' }, initial: workspace('ws-a') })
   const { worker, after } = await mount()
   for (let i = 0; i < 60; i += 1) {
-    await worker.command('tint.random')
+    // Below 0.5: a library color (D39).
+    await withRandom([0.2, (i + 0.5) / 60], () => worker.command('tint.random'))
     const stored = (host.data().storage.colors as Record<string, string>)['ws-a']
     const picked = windowLibrary().find((color) => color.applied === stored)
     assert.ok(picked, stored)
@@ -974,12 +989,26 @@ test('tint.set with blue fails with invalid_params and changes nothing', async (
 test('tint.random and tint.clear requests do what the commands do', async () => {
   const { host, mount } = setup({ colors: { 'ws-a': '#44419a' }, initial: workspace('ws-a') })
   const { worker, after } = await mount()
-  const random = await worker.request('tint.random')
-  assert.notEqual(random.color, '#44419a')
-  const picked = windowLibrary().find((color) => color.applied === random.color)
-  assert.ok(picked, `${random.color} is a library color`)
+  // Below 0.5: a library color, shown with its name (D39).
+  const random = await withRandom([0.2, 0], () => worker.request('tint.random'))
+  const picked = windowLibrary()[0]
+  assert.equal(random.color, picked.applied)
   assert.equal(random.colorName, fullName(picked))
+  assert.equal(lastStatus(host).text, `● ${fullName(picked)}`)
   assert.deepEqual(host.data().storage.colors, { 'ws-a': random.color })
+  // From 0.5 up: any color, shown with its hex value.
+  const unnamed = { value: 0x123456 / 0x1000000, line: 'Tint: orca-plugin-root is now #123456.' }
+  assert.equal(await withRandom([0.5, unnamed.value], () => worker.command('tint.random')), unnamed.line)
+  assert.deepEqual(host.data().storage.colors, { 'ws-a': '#123456' })
+  assert.equal(lastStatus(host).text, '● #123456')
+  await worker.request('tint.clear')
+  const other = await withRandom([0.5, unnamed.value], () => worker.request('tint.random'))
+  assert.deepEqual(other, { ...INDIGO_A, color: '#123456', colorName: null })
+  // A random color that is a preset shows the preset name.
+  const preset = await withRandom([0.5, 0x1a6e9c / 0x1000000], () => worker.request('tint.random'))
+  assert.equal(preset.color, '#1a6e9c')
+  assert.equal(preset.colorName, 'Ocean')
+  assert.equal(lastStatus(host).text, '● Ocean')
 
   const cleared = await worker.request('tint.clear')
   assert.deepEqual(cleared, { ...INDIGO_A, color: null, colorName: null })

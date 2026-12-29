@@ -34,6 +34,7 @@ import {
   lightFrameOf,
   officialOf,
   originOf,
+  randomColor,
   randomLibraryColor,
   windowColor,
   windowLibrary
@@ -243,6 +244,54 @@ test('randomLibraryColor gives only library colors and never the present one', (
   }
   // The last random() value close to 1 still gives a color.
   assert.ok(randomLibraryColor(null, () => 0.9999999))
+})
+
+test('randomColor gives a library color in about half of the picks and any other color in the rest (D39)', () => {
+  const random = seeded(39)
+  const applied = new Set(windowLibrary().map((color) => color.applied))
+  const others = new Set<string>()
+  let library = 0
+  let present: string | null = null
+  const picks = 2000
+  for (let i = 0; i < picks; i += 1) {
+    const pick = randomColor(present, random)
+    assert.match(pick, /^#[0-9a-f]{6}$/)
+    assert.notEqual(pick, present)
+    if (applied.has(pick)) {
+      library += 1
+    } else {
+      others.add(pick)
+    }
+    for (const mode of ['dark', 'light'] as const) {
+      const tokens = parseTokens(appearanceOf(pick, mode))
+      for (const [surface, text] of CHECKED_PAIRS) {
+        assert.ok(contrast(tokens[surface], tokens[text]) >= 4.5, `${mode} ${pick} ${surface} ${text}`)
+      }
+    }
+    present = pick
+  }
+  assert.ok(library > picks * 0.45 && library < picks * 0.55, `${library} library colors in ${picks} picks`)
+  assert.ok(others.size > picks * 0.4, `${others.size} different other colors`)
+})
+
+test('randomColor never gives the present color, also when the random source gives one value each time (D39)', () => {
+  for (const value of [0, 0.25, 0.4999, 0.5, 0.6, 0.75, 0.9, 0.9999999, 1]) {
+    const same = (): number => value
+    const first = randomColor(null, same)
+    const second = randomColor(first, same)
+    assert.notEqual(second, first, `random ${value}`)
+    for (const pick of [first, second]) {
+      assert.match(pick, /^#[0-9a-f]{6}$/, `random ${value}`)
+      const tokens = tokensOf(pick)
+      for (const [surface, text] of CHECKED_PAIRS) {
+        assert.ok(contrast(tokens[surface], tokens[text]) >= 4.5, `random ${value} ${pick} ${surface} ${text}`)
+      }
+    }
+  }
+  // A color too pale for the window is darkened.
+  const pale = randomColor(null, () => 0.9999999)
+  assert.equal(pale, windowColor('#fffffe'))
+  assert.notEqual(pale, '#fffffe')
 })
 
 test('library names: colorNameOf, favoriteNameOf, libraryColorOf', () => {

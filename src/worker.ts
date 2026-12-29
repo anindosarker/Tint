@@ -20,10 +20,9 @@ import {
   calmOf,
   colorNameOf,
   favoriteNameOf,
-  fullName,
   officialOf,
   originOf,
-  randomLibraryColor
+  randomColor
 } from './palettes'
 import type { TintState } from './protocol'
 import { blendAppearance, type Appearance, type Mode } from './theme'
@@ -847,12 +846,8 @@ export function start(orca: OrcaWorkerApi, fadeSteps: number): void {
       return favorite ? setHex(favorite.hex, favorite.name)(active) : same(`Tint: favorite ${slot} is empty.`)
     }
 
-  const random: Change = async (active) => {
-    const colors = await readColors(orca)
-    const color = randomLibraryColor(colors[active.id])
-    await writeColor(orca, active.id, color.applied, colors)
-    return done(`Tint: ${active.name} is now ${fullName(color)}.`)
-  }
+  /** A library color or any color at all, never the present one (D39). */
+  const random: Change = async (active) => setHex(randomColor((await readColors(orca))[active.id]))(active)
 
   const randomFavorite: Change = async (active) => {
     const present = (await readColors(orca))[active.id]

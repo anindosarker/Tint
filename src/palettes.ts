@@ -1,5 +1,6 @@
 // The color library: named colors from popular editor palettes, with the hex values of each
-// palette's official source. `Tint: Random color` picks from it, and the panel shows it by palette.
+// palette's official source. `Tint: Random color` picks from it half the time (D39), and the panel
+// shows it by palette.
 // Each color has two variants (D15): `light`, the accent of the palette's dark theme, and `deep`,
 // the same accent of the palette's light theme. The window gets the official `deep` value as it is
 // (D38); only a color too pale for the window is darkened (HSL lightness, hue and saturation kept)
@@ -435,6 +436,27 @@ export function randomLibraryColor(
 ): WindowLibraryColor {
   const choices = windowLibrary().filter((color) => !isOf(color, exceptHex))
   return choices[Math.min(choices.length - 1, Math.floor(random() * choices.length))]
+}
+
+/** How many random hex values `randomColor` tries before it takes a library color. */
+const RANDOM_TRIES = 10
+
+/**
+ * The color of `Tint: Random color` (D39): half the time a library color, half the time any
+ * `#rrggbb` color, as the Peacock extension gives, darkened only when the window needs it
+ * (`windowColor`). Never `exceptHex`.
+ */
+export function randomColor(exceptHex?: string | null, random: () => number = Math.random): string {
+  if (random() >= 0.5) {
+    for (let attempt = 0; attempt < RANDOM_TRIES; attempt += 1) {
+      const value = Math.min(0xffffff, Math.floor(random() * 0x1000000))
+      const hex = windowColor(`#${value.toString(16).padStart(6, '0')}`)
+      if (hex !== exceptHex) {
+        return hex
+      }
+    }
+  }
+  return randomLibraryColor(exceptHex, random).applied
 }
 
 /** The name of `hex`: a favorite's name, a preset name, a library name (`Dracula Purple`), or null. */
