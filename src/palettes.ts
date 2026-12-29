@@ -12,6 +12,7 @@ import {
   mix,
   movedPresetOf,
   nameOf,
+  oklabDistance,
   presetOf,
   readableOn,
   steppedLightFrameColor,
@@ -452,12 +453,39 @@ export function officialOf(hex: string): string | undefined {
   return library && library.applied !== hex ? library.applied : undefined
 }
 
-/** A random library color whose applied color, `light` and `deep` all differ from `exceptHex`. */
+/** The OKLab distance from `hex` to the nearest of the `used` colors; Infinity when none is used. */
+function usedDistance(hex: string, used: readonly string[]): number {
+  return Math.min(...used.map((other) => oklabDistance(hex, other)))
+}
+
+/**
+ * The `choices` that do not look like a color of another workspace (D44): each one at least
+ * `LIBRARY_MIN_DISTANCE` from every `used` color. When all are closer, only the one farthest from
+ * the used colors, so a random pick always has a color.
+ */
+export function clearOfUsed<T>(choices: readonly T[], hexOf: (choice: T) => string, used: readonly string[]): readonly T[] {
+  const rated = choices.map((choice) => ({ choice, distance: usedDistance(hexOf(choice), used) }))
+  const clear = rated.filter(({ distance }) => distance >= LIBRARY_MIN_DISTANCE)
+  const farthest = Math.max(...rated.map(({ distance }) => distance))
+  return (clear.length > 0 ? clear : rated.filter(({ distance }) => distance === farthest).slice(0, 1)).map(
+    ({ choice }) => choice
+  )
+}
+
+/**
+ * A random library color whose applied color, `light` and `deep` all differ from `exceptHex`, and
+ * that does not look like a `used` color (`clearOfUsed`).
+ */
 export function randomLibraryColor(
   exceptHex?: string | null,
-  random: () => number = Math.random
+  random: () => number = Math.random,
+  used: readonly string[] = []
 ): WindowLibraryColor {
-  const choices = windowLibrary().filter((color) => !isOf(color, exceptHex))
+  const choices = clearOfUsed(
+    windowLibrary().filter((color) => !isOf(color, exceptHex)),
+    (color) => color.applied,
+    used
+  )
   return choices[Math.min(choices.length - 1, Math.floor(random() * choices.length))]
 }
 
@@ -467,19 +495,24 @@ const RANDOM_TRIES = 10
 /**
  * The color of `Tint: Random color` (D39): half the time a library color, half the time any
  * `#rrggbb` color, as the Peacock extension gives, darkened only when the window needs it
- * (`windowColor`). Never `exceptHex`.
+ * (`windowColor`). Never `exceptHex`, and not a color that looks like one of `used`, the colors of
+ * the other workspaces (D44).
  */
-export function randomColor(exceptHex?: string | null, random: () => number = Math.random): string {
+export function randomColor(
+  exceptHex?: string | null,
+  random: () => number = Math.random,
+  used: readonly string[] = []
+): string {
   if (random() >= 0.5) {
     for (let attempt = 0; attempt < RANDOM_TRIES; attempt += 1) {
       const value = Math.min(0xffffff, Math.floor(random() * 0x1000000))
       const hex = windowColor(`#${value.toString(16).padStart(6, '0')}`)
-      if (hex !== exceptHex) {
+      if (hex !== exceptHex && usedDistance(hex, used) >= LIBRARY_MIN_DISTANCE) {
         return hex
       }
     }
   }
-  return randomLibraryColor(exceptHex, random).applied
+  return randomLibraryColor(exceptHex, random, used).applied
 }
 
 /** The name of `hex`: a favorite's name, a preset name, a library name (`Dracula Purple`), or null. */

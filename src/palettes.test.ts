@@ -449,6 +449,48 @@ test('randomColor never gives the present color, also when the random source giv
   assert.notEqual(pale, '#fffffe')
 })
 
+/** The least OKLab distance from `hex` to the `used` colors. */
+const nearest = (hex: string, used: readonly string[]): number => Math.min(...used.map((other) => oklabDistance(hex, other)))
+
+test('randomColor never gives a color closer than 0.06 to a used color, a library color or any other (D44)', () => {
+  const random = seeded(44)
+  const library = windowLibrary().map((color) => color.applied)
+  // Colors of other workspaces: every fourth library color, two presets and two custom colors.
+  const used = [...library.filter((_, index) => index % 4 === 0), '#44419a', '#1a6e9c', '#ff6600', '#808080']
+  const counts = { library: 0, other: 0 }
+  let present: string | null = null
+  for (let i = 0; i < 2000; i += 1) {
+    const pick = randomColor(present, random, used)
+    assert.ok(nearest(pick, used) >= 0.06, `${pick} is ${nearest(pick, used)} from a used color`)
+    assert.notEqual(pick, present)
+    counts[library.includes(pick) ? 'library' : 'other'] += 1
+    present = pick
+  }
+  assert.ok(counts.library > 700 && counts.other > 700, JSON.stringify(counts))
+  // The any-color half tries again after a value that is too close, and then takes a library color.
+  const values = [0.5, 0xff6600 / 0x1000000, 0x808080 / 0x1000000, 0x0b6e6e / 0x1000000]
+  assert.equal(randomColor(null, () => values.shift() ?? 0, used), '#0b6e6e')
+  const stuck = randomColor(null, () => 0xff6600 / 0x1000000, used)
+  assert.ok(library.includes(stuck) && nearest(stuck, used) >= 0.06, stuck)
+})
+
+test('with every library color in use, the pick is the farthest one and not the present color (D44)', () => {
+  // Each library color a little darker or lighter: all closer than 0.06, at different distances.
+  const library = windowLibrary().map((color) => color.applied)
+  const used = library.map((hex, index) => mix(hex, index % 2 ? '#000000' : '#ffffff', 0.02 + (index % 7) / 200))
+  assert.ok(library.every((hex) => nearest(hex, used) < 0.06))
+  const byDistance = [...library].sort((a, b) => nearest(b, used) - nearest(a, used))
+  for (const value of [0, 0.3, 0.4999, 0.9999999]) {
+    assert.equal(randomLibraryColor(null, () => value, used).applied, byDistance[0])
+    // The farthest one is the present color: the next one.
+    assert.equal(randomLibraryColor(byDistance[0], () => value, used).applied, byDistance[1])
+  }
+  assert.equal(randomColor(byDistance[0], () => 0.2, used), byDistance[1])
+  // The same colors in use give a distance of 0 for each, and still a pick.
+  const same = randomColor(library[0], () => 0, library)
+  assert.ok(library.includes(same) && same !== library[0], same)
+})
+
 test('library names: colorNameOf, favoriteNameOf, libraryColorOf', () => {
   const mauve = windowLibrary()[0]
   assert.equal(libraryColorOf(mauve.applied)?.name, 'Mauve')

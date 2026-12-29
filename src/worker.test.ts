@@ -21,6 +21,7 @@ import * as main from './worker'
 
 type Host = ReturnType<typeof mockHost>
 type ApplyParams = { expectedRevision: string; app: string; terminal: string }
+type ListedWorkspace = { id: string; kind: 'worktree'; name: string; path: string; branch: string; hostId: null }
 type StatusParams = { id: string; text?: string; tone?: string; tooltip?: string; visible?: boolean }
 type Context = { workspaceId?: string; branch: string; displayName: string; terminals: [] }
 
@@ -47,6 +48,8 @@ function setup(options: {
   keys?: Record<string, unknown>
   initial?: Context | null
   failApply?: (attempt: number) => void
+  /** What `workspace.list` answers (D44); with no value the host does not have the method. */
+  list?: () => { workspaces: ListedWorkspace[]; truncated: boolean }
   /** Milliseconds each `appearance.apply` takes before Orca answers; 0 answers at once. */
   applyDelay?: number
   /** Milliseconds each `storage.get` of the worker takes after the mount; 0 answers at once. */
@@ -71,6 +74,7 @@ function setup(options: {
     results: {
       'workspace.readContext': () => options.initial ?? null,
       'commands.run': () => ({ ran: true }),
+      ...(options.list ? { 'workspace.list': options.list } : {}),
       'appearance.read': () => ({ revision: rev(revision) }),
       'appearance.apply': () => {
         if (mounted) {
@@ -973,6 +977,49 @@ test('a saved color that left the library with D43 stays, also in the one-time m
   assert.equal(tokensOf(applies[applies.length - 1])['--tab-bar'], '#d20f39')
   assert.equal(lastStatus(host).text, '● #d20f39')
   await finish(worker)
+})
+
+test('tint.random and tint.randomFavorite avoid the colors of the other workspaces Orca lists (D44)', async () => {
+  const [mauve, sky, lavender] = windowLibrary().map((color) => color.applied)
+  const orange = '#ff6600'
+  const favorites = [{ name: 'Near orange', hex: '#fb6a08' }, { name: 'Teal', hex: '#0b6e6e' }, null, null, null, null, null, null]
+  assert.ok(oklabDistance(orange, '#fb6a08') < 0.06)
+  // ws-b has Mauve and ws-c orange; ws-gone has Sky and near teal, but was removed.
+  const colors = { 'ws-a': '#44419a', 'ws-b': mauve, 'ws-c': orange, 'ws-gone': sky, 'ws-gone2': '#0c7070' }
+  const rows = (ids: string[], truncated = false) => ({
+    workspaces: ids.map(
+      (id): ListedWorkspace => ({ id, kind: 'worktree', name: id, path: `/repos/${id}`, branch: 'main', hostId: null })
+    ),
+    truncated
+  })
+  const all = Object.keys(colors)
+  const cases: [string, (() => ReturnType<typeof rows>) | undefined, boolean][] = [
+    ['a removed workspace does not count', () => rows(['ws-a', 'ws-b', 'ws-c', 'ws-new']), false],
+    ['a call that fails', () => { throw new Error('no list') }, true],
+    ['an Orca without the call', undefined, true],
+    ['a list that is cut', () => rows(['ws-a', 'ws-b', 'ws-c'], true), true],
+    ['every workspace is listed', () => rows(all), true]
+  ]
+  for (const [name, list, goneCounts] of cases) {
+    const { host, mount } = setup({ colors, favorites, list, initial: workspace('ws-a') })
+    const { worker } = await mount()
+    const stored = () => (host.data().storage.colors as Record<string, string>)['ws-a']
+    // The first library color that is free: Mauve is always used, Sky only when ws-gone counts.
+    await withRandom([0.2, 0], () => worker.command('tint.random'))
+    assert.equal(stored(), goneCounts ? lavender : sky, name)
+    // The any-color half skips the orange of ws-c and takes the next value.
+    await withRandom([0.5, 0xff6600 / 0x1000000, 0x242352 / 0x1000000], () => worker.request('tint.random'))
+    assert.equal(stored(), '#242352', name)
+    // Near orange looks like ws-c. When the near teal of ws-gone2 counts too, both favorites are too
+    // close, and the pick is the one that is farther from its used color.
+    const farther = oklabDistance('#fb6a08', orange) > oklabDistance('#0b6e6e', '#0c7070') ? 'Near orange' : 'Teal'
+    const line = await withRandom([0], () => worker.command('tint.randomFavorite'))
+    assert.equal(line, `Tint: orca-plugin-root is now ${goneCounts ? farther : 'Teal'}.`, name)
+    // The saved colors of the others stay, also the ones of a removed workspace.
+    assert.deepEqual(host.data().storage.colors, { ...colors, 'ws-a': stored() }, name)
+    assert.deepEqual(problems(worker), [], name)
+    await finish(worker)
+  }
 })
 
 test('every library color applied by tint.random shows its official color as --tab-bar (D38)', async () => {
