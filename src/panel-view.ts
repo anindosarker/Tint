@@ -874,19 +874,32 @@ export function revealsFrom(request: Request | undefined): boolean {
   }
 }
 
+/** The promises of a view transition; each one rejects on its own. */
+const TRANSITION_PROMISES = ['ready', 'finished', 'updateCallbackDone'] as const
+
 /** What src/panel.ts needs of `document` for a view transition (a stub in the tests). */
 export interface TransitionDocument {
-  startViewTransition?(update: () => void): unknown
+  readonly hidden?: boolean
+  startViewTransition?(update: () => void): Partial<Record<(typeof TRANSITION_PROMISES)[number], Promise<unknown>>> | void
   readonly documentElement: { readonly style: { setProperty(name: string, value: string): void } }
 }
 
 /**
  * Runs `update` inside `document.startViewTransition`, the new state growing as a circle from
- * `origin` to `radius`; with no `startViewTransition` or with reduced motion it runs `update` at
- * once. True when a transition started.
+ * `origin` to `radius`; with no `startViewTransition`, with reduced motion or on a hidden page it runs
+ * `update` at once. True when a transition started. The page can also hide during the transition:
+ * the browser then drops the animation, still runs `update` and rejects the promises, which is no
+ * error of the panel. An error in `update` itself goes to `report`.
  */
-export function revealed(doc: TransitionDocument, update: () => void, origin: Origin, radius: number, reduce: boolean): boolean {
-  if (reduce || typeof doc.startViewTransition !== 'function') {
+export function revealed(
+  doc: TransitionDocument,
+  update: () => void,
+  origin: Origin,
+  radius: number,
+  reduce: boolean,
+  report: (error: unknown) => void = (error) => console.error(error)
+): boolean {
+  if (reduce || doc.hidden || typeof doc.startViewTransition !== 'function') {
     update()
     return false
   }
@@ -894,7 +907,16 @@ export function revealed(doc: TransitionDocument, update: () => void, origin: Or
   style.setProperty('--tint-x', `${Math.round(origin.x)}px`)
   style.setProperty('--tint-y', `${Math.round(origin.y)}px`)
   style.setProperty('--tint-r', `${radius}px`)
-  doc.startViewTransition(update)
+  const transition = doc.startViewTransition(() => {
+    try {
+      update()
+    } catch (error) {
+      report(error)
+    }
+  })
+  for (const name of TRANSITION_PROMISES) {
+    transition?.[name]?.catch(() => undefined)
+  }
   return true
 }
 
