@@ -13,7 +13,6 @@ import {
   lightFrameColor,
   mix,
   oklabDistance,
-  readableOn,
   toOklch
 } from './colors'
 import {
@@ -46,6 +45,7 @@ import {
   buildAppearance,
   type Appearance
 } from './theme'
+import { FADE_STEPS } from './worker'
 
 /** A seeded random source, so a failing case can be found again. */
 function seeded(seed: number): () => number {
@@ -317,7 +317,7 @@ test('every applied library color keeps the tab tokens and passes the D3 walk an
       assert.ok(contrast(tokens[surface], tokens[text]) >= 4.5, `${fullName(color)} ${hex} ${surface} ${text}`)
     }
     const inactive = tokens['--tab-inactive']
-    assert.ok(contrast(tokens['--tab-inactive-foreground'], mix(inactive, readableOn(inactive), 0.7)) < 1.6, `${fullName(color)} tab text`)
+    assert.ok(contrast(tokens['--tab-inactive-foreground'], mix(inactive, '#ffffff', 0.7)) < 1.6, `${fullName(color)} tab text`)
     // The full 30% (D4), or less on a bright color that needs it for the muted text (D42).
     const full = mix('#2a2a2a', hex, 0.3)
     if (contrast(full, tokens['--muted-foreground']) >= 4.5) {
@@ -621,7 +621,7 @@ test('dark: a library color that cannot keep white tab text gets the sidebar sha
 })
 
 test('dark and light: each step of a fade between two colors keeps every checked pair at 4.5, dark also a clear active tab (D36, D38, D42)', () => {
-  const steps = [0.2, 0.4, 0.6, 0.8]
+  const steps = Array.from({ length: FADE_STEPS - 1 }, (_, index) => (index + 1) / FADE_STEPS)
   for (const mode of ['dark', 'light'] as const) {
     const colors = [...windowColors(), ...(mode === 'dark' ? customColors(['00', '80', 'ff']) : [])]
     const themes = colors.map(([name, hex]) => ({ name, theme: appearanceOf(hex, mode) }))
@@ -638,6 +638,22 @@ test('dark and light: each step of a fade between two colors keeps every checked
             assert.fail(`${from.name} to ${to.name} at ${ratio}: ${tokens['--tab-active']} on ${tokens['--tab-inactive']}`)
           }
         }
+      }
+    }
+  }
+})
+
+test('dark: no step of a fade between two library colors makes the text of the inactive tabs jump', () => {
+  const token = '--tab-inactive-foreground'
+  const themes = windowLibrary().map((color) => ({ name: fullName(color), theme: appearanceOf(color.applied, 'dark') }))
+  for (const from of themes) {
+    for (const to of themes) {
+      let before = parseTokens(from.theme)[token]
+      for (let step = 1; step <= FADE_STEPS; step += 1) {
+        const text = parseTokens(blendAppearance(from.theme, to.theme, step / FADE_STEPS))[token]
+        const distance = oklabDistance(before, text)
+        assert.ok(distance <= 0.4, `${from.name} to ${to.name}, step ${step}: ${before} to ${text} is ${distance}`)
+        before = text
       }
     }
   }
