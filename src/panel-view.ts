@@ -998,6 +998,64 @@ export function revealed(
   return true
 }
 
+/** What `renderer` needs of the page (src/panel.ts; a stub in the tests). */
+export interface RenderPage {
+  /** The markup and the worker state of the newest panel state. */
+  next(): Shown
+  width(): number
+  hidden(): boolean
+  /** Writes `markup` to the page; `turned`: the light and dark button's icon turns. */
+  draw(markup: string, turned: boolean): void
+  /** The page shows the newest state already. */
+  unchanged(): void
+  /** Runs `update` in a view transition from `origin`, in a later frame, or at once (`revealed`). */
+  reveal(update: () => void, origin: Origin): void
+}
+
+/**
+ * The render function of the panel; its argument is the center of the pressed button, or null. A
+ * view transition runs its update in a later frame, so the update draws the newest state of that
+ * moment, and a render before it leaves the drawing to it: no older markup ever replaces a newer
+ * one. A hidden page may get its frame late, so there a render draws at once and the update that
+ * still comes does nothing.
+ */
+export function renderer(page: RenderPage): (pressedAt: Origin | null) => void {
+  /** What is on the page: a render that changes nothing does nothing (D37). */
+  let shown: Shown = { markup: '', tint: null }
+  /** True from the start of a view transition until its update. */
+  let waiting = false
+  const update = (): void => {
+    waiting = false
+    const next = page.next()
+    const plan = renderPlan(shown, next, null, page.width())
+    if (!plan.draw) {
+      page.unchanged()
+      return
+    }
+    shown = next
+    page.draw(next.markup, plan.turned)
+  }
+  return (pressedAt) => {
+    const { origin } = renderPlan(shown, page.next(), pressedAt, page.width())
+    if (waiting) {
+      if (page.hidden()) {
+        update()
+      }
+      return
+    }
+    if (!origin) {
+      update()
+      return
+    }
+    waiting = true
+    page.reveal(() => {
+      if (waiting) {
+        update()
+      }
+    }, origin)
+  }
+}
+
 /** One button on the page: its `data-key`, the markup it was written with and the element. */
 export interface Keyed<T> {
   readonly key: string

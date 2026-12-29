@@ -26,6 +26,7 @@ import {
   press,
   rebuilt,
   renderPlan,
+  renderer,
   revealRadius,
   revealed,
   revealsFrom,
@@ -861,6 +862,109 @@ test('D37: a page that hides during the transition still renders, leaves no reje
   revealed(doc, broken, { x: 1, y: 2 }, 3, false, report)
   assert.equal(reported.join(), 'Error: draw failed', 'an error of the update shows once')
   await new Promise((resolve) => setTimeout(resolve, 10))
+})
+
+/**
+ * A page that renders as src/panel.ts does, over a `document` stub that keeps the update of each view
+ * transition in `calls`: `set` changes the panel state and renders it.
+ */
+function pageOf(first: ViewState) {
+  const stub = stubDocument(true)
+  const page = { state: first, hidden: false, html: '', turns: 0, draws: 0, unchanged: 0 }
+  const show = renderer({
+    next() {
+      page.state = rebuilt(page.state)
+      return { markup: markup(page.state), tint: page.state.tint }
+    },
+    width: () => 330,
+    hidden: () => page.hidden,
+    draw(html, turned) {
+      page.html = html
+      page.draws += 1
+      page.turns += turned ? 1 : 0
+    },
+    unchanged: () => void page.unchanged++,
+    reveal: (update, origin) => void revealed({ ...stub.doc, hidden: page.hidden }, update, origin, 100, false)
+  })
+  const set = (state: ViewState, pressedAt: Origin | null = null): void => {
+    page.state = state
+    show(pressedAt)
+  }
+  set(first)
+  assert.equal(page.html, markup(first), 'the first render draws at once')
+  assert.equal(stub.calls.length, 0)
+  return { page, set, calls: stub.calls, vars: stub.vars }
+}
+
+const VIOLET: TintState = { ...OCEAN, color: '#8a2be2', colorName: null }
+
+test('a view transition that updates late never draws markup older than the newest state', () => {
+  // Apply in the Custom field: the worker posts the new color, then its answer clears the field.
+  const { page, set, calls } = pageOf(view(OCEAN, { custom: '#8a2be2', error: 'Tint could not change the color: old' }))
+  const posted = withTint(page.state, VIOLET)
+  set(posted, centerOf(BUTTON_BOX))
+  assert.equal(calls.length, 1, 'the new color starts a transition')
+  const after = answered(posted, VIOLET, 'clearCustom')
+  assert.notEqual(markup(after), markup(posted))
+  set(after)
+  calls[0]()
+  assert.equal(page.html, markup(after), 'the cleared field and no error line')
+  assert.equal(calls.length, 1, 'one animation')
+  // The next renders still work: nothing for the same state, a plain change at once, a new color animated.
+  const draws = page.draws
+  set(after)
+  assert.equal(page.draws, draws)
+  assert.equal(page.unchanged, 1)
+  set(failed(after, 'boom'))
+  assert.equal(page.html, markup(failed(after, 'boom')), 'a plain change draws at once')
+  set(withTint(after, OCEAN))
+  assert.equal(calls.length, 2)
+  calls[1]()
+  assert.equal(page.html, markup(withTint(after, OCEAN)))
+})
+
+test('a late update draws what was typed since, and lets go of the old custom picker', () => {
+  const { page, set, calls } = pageOf(view(OCEAN))
+  set(withTint(page.state, VIOLET))
+  // Typing and a press on the picker change the state with no render.
+  page.state = { ...page.state, custom: '#12', picking: true }
+  calls[0]()
+  assert.equal(page.html, markup(view(VIOLET, { custom: '#12' })))
+  assert.equal(page.state.picking, false, 'the picker is a new element')
+})
+
+test('two new colors in a row end on the newest one; the light and dark icon turns once for a new mode', () => {
+  const { page, set, calls, vars } = pageOf(view(OCEAN))
+  set(withTint(page.state, { ...VIOLET, mode: 'light' }), centerOf(BUTTON_BOX))
+  set(withTint(page.state, { ...OCEAN, color: '#ff6600', colorName: null, mode: 'light' }))
+  set({ ...page.state, note: { copied: true, hex: '#ff6600' } })
+  assert.equal(page.draws, 1, 'nothing is drawn before the transition')
+  assert.equal(vars.get('--tint-x'), '115px', 'the circle still grows from the button')
+  calls.forEach((update) => update())
+  assert.equal(page.html, markup(page.state))
+  assert.equal(page.state.tint?.color, '#ff6600')
+  assert.equal(page.turns, 1, 'the turn is not lost to the later renders')
+  // Back to the state on the page before the update: nothing to draw.
+  const draws = page.draws
+  const now = page.state
+  set(withTint(now, VIOLET))
+  set(now)
+  calls[calls.length - 1]()
+  assert.equal(page.draws, draws)
+})
+
+test('a page that hides while a transition waits draws the next render at once, and the late update changes nothing', () => {
+  const { page, set, calls } = pageOf(view(OCEAN))
+  set(withTint(page.state, VIOLET))
+  page.hidden = true
+  set({ ...page.state, custom: '#abc' })
+  assert.equal(page.html, markup(page.state))
+  const draws = page.draws
+  calls[0]()
+  assert.equal(page.draws, draws, 'the late update')
+  set(withTint(page.state, OCEAN))
+  assert.equal(page.html, markup(page.state), 'a new color on the hidden page')
+  assert.equal(calls.length, 1)
 })
 
 test('D37: a render that changes nothing starts no animation; a change that is not a color or mode draws at once', () => {
