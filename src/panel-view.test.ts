@@ -81,7 +81,7 @@ function run(state: ViewState, ...actions: Action[]) {
   return outcome
 }
 
-test('the markup for Ocean shows the workspace, the swatch, 8 favorites and 100 library colors', () => {
+test('the markup for Ocean shows the workspace, the swatch, 8 favorites and 61 library colors', () => {
   const html = markup(view(OCEAN))
   assert.match(html, /<p class="workspace"[^>]*>orca-plugin-root<\/p>/)
   assert.match(html, /<div class="current" data-swatch="#1a6e9c"><span class="big" data-ink="#ffffff">Ocean<\/span><span class="small mono" data-ink="#ffffff">#1a6e9c<\/span><\/div>/)
@@ -96,7 +96,7 @@ test('the markup for Ocean shows the workspace, the swatch, 8 favorites and 100 
   }
 
   const dots = buttons(html).filter((tag) => tag.includes('data-action="library"'))
-  assert.equal(dots.length, 100)
+  assert.equal(dots.length, 61)
   assert.deepEqual(
     dots.map(labelOf),
     windowLibrary().map((color) => `${color.palette} ${color.name} ${color.applied}`)
@@ -130,10 +130,10 @@ test('the markup for Ocean shows the workspace, the swatch, 8 favorites and 100 
 })
 
 test('a library color of the workspace has the ring and aria-current, and is the Tab stop', () => {
-  const nord = windowLibrary().find((color) => color.palette === 'Nord' && color.name === 'Frost')
+  const nord = windowLibrary().find((color) => color.palette === 'Nord' && color.name === 'Blue')
   assert.ok(nord)
-  const html = markup(view({ ...OCEAN, color: nord.applied, colorName: 'Nord Frost' }))
-  const tag = withLabel(html, `Nord Frost ${nord.applied}`)
+  const html = markup(view({ ...OCEAN, color: nord.applied, colorName: 'Nord Blue' }))
+  const tag = withLabel(html, `Nord Blue ${nord.applied}`)
   assert.match(tag, /class="dot ring"/)
   assert.match(tag, /aria-current="true"/)
   assert.match(tag, /tabindex="0"/)
@@ -300,7 +300,7 @@ test('no workspace: the box, every control but the light and dark button disable
   const html = markup(view(NO_WORKSPACE))
   assert.match(html, /<div class="placeholder tall">No workspace is active\.<\/div>/)
   const all = controls(html)
-  assert.ok(all.length >= 100 + 8 + 6 + 4)
+  assert.ok(all.length >= 61 + 8 + 6 + 4)
   assert.deepEqual(
     all.filter((tag) => !isDisabled(tag)),
     [withLabel(html, 'Switch to light mode')],
@@ -337,7 +337,7 @@ test('no color: the box, and the color controls disabled', () => {
 test('loading: the box, the library drawn, every control disabled', () => {
   const html = markup(INITIAL)
   assert.match(html, /Loading the workspace color/)
-  assert.equal(buttons(html).filter((tag) => tag.includes('data-action="library"')).length, 100)
+  assert.equal(buttons(html).filter((tag) => tag.includes('data-action="library"')).length, 61)
   assert.deepEqual(controls(html).filter((tag) => !isDisabled(tag)), [])
   assert.equal(press(INITIAL, { type: 'random' }).request, undefined)
 })
@@ -415,13 +415,13 @@ test('arrow keys, Home and End move in the favorites grid and the library', () =
   assert.equal(navTarget('favorites', 5, 'Tab'), null)
   assert.equal(navTarget('library', 0, 'ArrowRight'), 1)
   assert.equal(navTarget('library', 0, 'ArrowLeft'), 0)
-  assert.equal(navTarget('library', 2, 'ArrowDown'), 8)
-  assert.equal(navTarget('library', 8, 'ArrowUp'), 2)
-  assert.equal(navTarget('library', 8, 'End'), 11)
-  // From a row of 6 (Kanagawa) to a row of 4 (Tomorrow): its last color.
-  assert.equal(navTarget('library', 59, 'ArrowDown'), 63)
-  assert.equal(navTarget('library', 63, 'ArrowUp'), 57)
-  assert.equal(navTarget('library', 99, 'ArrowDown'), 99)
+  assert.equal(navTarget('library', 2, 'ArrowDown'), 5)
+  assert.equal(navTarget('library', 5, 'ArrowUp'), 2)
+  assert.equal(navTarget('library', 5, 'End'), 7)
+  // From a row of 5 (Nord) to a row of 3 (Dracula): its last color.
+  assert.equal(navTarget('library', 12, 'ArrowDown'), 15)
+  assert.equal(navTarget('library', 15, 'ArrowUp'), 10)
+  assert.equal(navTarget('library', 60, 'ArrowDown'), 60)
 })
 
 test('the Tab order of the controls follows module 1.6.9', () => {

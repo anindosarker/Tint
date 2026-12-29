@@ -62,31 +62,30 @@ export const PALETTES = [
 const oneSet = (palette: string, name: string, hex: string): LibraryColor => ({ palette, name, light: hex, deep: hex })
 
 /**
- * The least OKLab distance between the applied colors of every two library colors (D38), so that
- * two workspaces do not look the same.
+ * The least OKLab distance between the applied colors of every two library colors (D38, D43), so
+ * that two workspaces look clearly different.
  */
-export const LIBRARY_MIN_DISTANCE = 0.03
+export const LIBRARY_MIN_DISTANCE = 0.06
 
+/**
+ * The 61 colors of D43. The other colors that were here are closer than `LIBRARY_MIN_DISTANCE` to
+ * one of these.
+ */
 export const LIBRARY: readonly LibraryColor[] = [
   // Catppuccin: light = Mocha, deep = Latte.
   // Source: https://raw.githubusercontent.com/catppuccin/palette/main/palette.json
   { palette: 'Catppuccin', name: 'Mauve', light: '#cba6f7', deep: '#8839ef', lightFrame: '#cfb8f4' },
-  { palette: 'Catppuccin', name: 'Red', light: '#f38ba8', deep: '#d20f39', lightFrame: '#f3b5b8' },
-  { palette: 'Catppuccin', name: 'Peach', light: '#fab387', deep: '#fe640b' },
   { palette: 'Catppuccin', name: 'Sky', light: '#89dceb', deep: '#04a5e5' },
   { palette: 'Catppuccin', name: 'Lavender', light: '#b4befe', deep: '#7287fd' },
-  { palette: 'Catppuccin', name: 'Blue', light: '#89b4fa', deep: '#1e66f5', lightFrame: '#c5cbf0' },
   // Gruvbox: light = dark theme neutral_*, deep = light theme faded_*.
   // Source: https://raw.githubusercontent.com/morhetz/gruvbox/master/colors/gruvbox.vim
   { palette: 'Gruvbox', name: 'Red', light: '#cc241d', deep: '#9d0006' },
   { palette: 'Gruvbox', name: 'Green', light: '#98971a', deep: '#79740e' },
   { palette: 'Gruvbox', name: 'Blue', light: '#458588', deep: '#076678' },
   { palette: 'Gruvbox', name: 'Purple', light: '#b16286', deep: '#8f3f71' },
-  { palette: 'Gruvbox', name: 'Aqua', light: '#689d6a', deep: '#427b58', lightFrame: '#b3d7ba' },
   { palette: 'Gruvbox', name: 'Orange', light: '#d65d0e', deep: '#af3a03', lightFrame: '#f7ae94' },
-  // Nord: Frost (nord8, nord10, nord9) and Aurora (nord13 to nord15), one set of accents.
+  // Nord: Frost (nord10, nord9) and Aurora (nord13 to nord15), one set of accents.
   // Source: https://raw.githubusercontent.com/nordtheme/nord/develop/src/nord.css
-  oneSet('Nord', 'Frost', '#88c0d0'),
   { ...oneSet('Nord', 'Blue', '#5e81ac'), lightFrame: '#b7d2f1' },
   oneSet('Nord', 'Yellow', '#ebcb8b'),
   oneSet('Nord', 'Light Blue', '#81a1c1'),
@@ -96,114 +95,78 @@ export const LIBRARY: readonly LibraryColor[] = [
   // Source: https://raw.githubusercontent.com/dracula/dracula-theme/master/README.md
   { palette: 'Dracula', name: 'Purple', light: '#bd93f9', deep: '#644ac9', lightFrame: '#cec5f4' },
   { palette: 'Dracula', name: 'Pink', light: '#ff79c6', deep: '#a3144d', lightFrame: '#ffaac3' },
-  { palette: 'Dracula', name: 'Red', light: '#ff5555', deep: '#cb3a2a', lightFrame: '#ffb8aa' },
-  { palette: 'Dracula', name: 'Orange', light: '#ffb86c', deep: '#a34d14', lightFrame: '#f5b995' },
   { palette: 'Dracula', name: 'Green', light: '#50fa7b', deep: '#14710a' },
-  { palette: 'Dracula', name: 'Cyan', light: '#8be9fd', deep: '#036a96', lightFrame: '#8dcef0' },
   // Tokyo Night: light = Night, deep = Day.
   // Source: https://raw.githubusercontent.com/folke/tokyonight.nvim/main/extras/lua/tokyonight_night.lua
   // and https://raw.githubusercontent.com/folke/tokyonight.nvim/main/extras/lua/tokyonight_day.lua
   { palette: 'Tokyo Night', name: 'Teal', light: '#1abc9c', deep: '#118c74' },
   { palette: 'Tokyo Night', name: 'Yellow', light: '#e0af68', deep: '#8c6c3e' },
-  { palette: 'Tokyo Night', name: 'Magenta', light: '#bb9af7', deep: '#9854f1', lightFrame: '#d8c5fe' },
   { palette: 'Tokyo Night', name: 'Red', light: '#f7768e', deep: '#f52a65', lightFrame: '#f9c0c5' },
   { palette: 'Tokyo Night', name: 'Orange', light: '#ff9e64', deep: '#b15c00' },
-  { palette: 'Tokyo Night', name: 'Green', light: '#9ece6a', deep: '#587539' },
   // Rosé Pine: light = main, deep = Dawn.
   // Source: https://raw.githubusercontent.com/rose-pine/neovim/main/lua/rose-pine/palette.lua
   { palette: 'Rosé Pine', name: 'Love', light: '#eb6f92', deep: '#b4637a', lightFrame: '#f2bacf' },
   { palette: 'Rosé Pine', name: 'Gold', light: '#f6c177', deep: '#ea9d34' },
   { palette: 'Rosé Pine', name: 'Rose', light: '#ebbcba', deep: '#d7827e', lightFrame: '#ffc7c5' },
   { palette: 'Rosé Pine', name: 'Leaf', light: '#95b1ac', deep: '#6d8f89' },
-  { palette: 'Rosé Pine', name: 'Foam', light: '#9ccfd8', deep: '#56949f' },
   { palette: 'Rosé Pine', name: 'Iris', light: '#c4a7e7', deep: '#907aa9' },
   // Solarized: one set of accents for both themes, so deep = light.
   // Source: https://raw.githubusercontent.com/altercation/solarized/master/README.md
   { palette: 'Solarized', name: 'Yellow', light: '#b58900', deep: '#b58900' },
-  { palette: 'Solarized', name: 'Red', light: '#dc322f', deep: '#dc322f', lightFrame: '#f3bcb3' },
   { palette: 'Solarized', name: 'Magenta', light: '#d33682', deep: '#d33682', lightFrame: '#feb5d4' },
   { palette: 'Solarized', name: 'Violet', light: '#6c71c4', deep: '#6c71c4' },
   { palette: 'Solarized', name: 'Blue', light: '#268bd2', deep: '#268bd2', lightFrame: '#a6d6ff' },
   { palette: 'Solarized', name: 'Cyan', light: '#2aa198', deep: '#2aa198' },
-  // One Dark and One Light (Atom), HSL values in hex: red @hue-5, green @hue-4, orange @hue-6,
-  // blue @hue-2, purple @hue-3, cyan @hue-1.
+  // One Dark and One Light (Atom), HSL values in hex: green @hue-4, blue @hue-2, purple @hue-3.
   // Source: https://raw.githubusercontent.com/atom/atom/master/packages/one-dark-syntax/styles/colors.less
   // and https://raw.githubusercontent.com/atom/atom/master/packages/one-light-syntax/styles/colors.less
-  { palette: 'One Dark', name: 'Red', light: '#e06c75', deep: '#e45649' },
   { palette: 'One Dark', name: 'Green', light: '#98c379', deep: '#50a14f' },
-  { palette: 'One Dark', name: 'Orange', light: '#d19a66', deep: '#b76b01', lightFrame: '#fbc58e' },
   { palette: 'One Dark', name: 'Blue', light: '#61afef', deep: '#4078f2', lightFrame: '#b8c7f5' },
   { palette: 'One Dark', name: 'Purple', light: '#c678dd', deep: '#a626a4', lightFrame: '#edb1ef' },
-  { palette: 'One Dark', name: 'Cyan', light: '#56b6c2', deep: '#0184bc', lightFrame: '#92d8ff' },
   // Everforest: light = dark theme, deep = light theme (the accents are the same for every contrast).
   // Source: https://raw.githubusercontent.com/sainnhe/everforest/master/autoload/everforest.vim
-  { palette: 'Everforest', name: 'Red', light: '#e67e80', deep: '#f85552', lightFrame: '#f2ccc8' },
   { palette: 'Everforest', name: 'Orange', light: '#e69875', deep: '#f57d26', lightFrame: '#ffcba5' },
   { palette: 'Everforest', name: 'Green', light: '#a7c080', deep: '#8da101' },
-  { palette: 'Everforest', name: 'Aqua', light: '#83c092', deep: '#35a77c', lightFrame: '#98e4c4' },
-  { palette: 'Everforest', name: 'Blue', light: '#7fbbb3', deep: '#3a94c5', lightFrame: '#96ddf7' },
   { palette: 'Everforest', name: 'Purple', light: '#d699b6', deep: '#df69ba' },
   // Kanagawa: light = Wave, deep = the Lotus color in the same role of themes.lua (Crystal Blue
   // fun and blue: lotusBlue4; Oni Violet keyword: lotusViolet4; Wave Aqua type: lotusAqua; Autumn
-  // Red red: lotusRed; Autumn Green green: lotusGreen; Oni Violet 2 parameter: lotusBlue5).
+  // Red red: lotusRed).
   // Source: https://raw.githubusercontent.com/rebelot/kanagawa.nvim/master/lua/kanagawa/colors.lua
   // and https://raw.githubusercontent.com/rebelot/kanagawa.nvim/master/lua/kanagawa/themes.lua
   { palette: 'Kanagawa', name: 'Crystal Blue', light: '#7e9cd8', deep: '#4d699b', lightFrame: '#afcbed' },
   { palette: 'Kanagawa', name: 'Oni Violet', light: '#957fb8', deep: '#624c83' },
   { palette: 'Kanagawa', name: 'Wave Aqua', light: '#7aa89f', deep: '#597b75', lightFrame: '#b5d1cd' },
   { palette: 'Kanagawa', name: 'Autumn Red', light: '#c34043', deep: '#c84053' },
-  { palette: 'Kanagawa', name: 'Autumn Green', light: '#76946a', deep: '#6f894e', lightFrame: '#c4d9ae' },
-  { palette: 'Kanagawa', name: 'Oni Violet 2', light: '#b8b4d0', deep: '#5d57a3', lightFrame: '#c2c2fd' },
-  // Tomorrow: light = Tomorrow Night, deep = Tomorrow. Red, Orange and Aqua are too close to other
-  // library colors (D41).
+  // Tomorrow: light = Tomorrow Night, deep = Tomorrow.
   // Source: https://raw.githubusercontent.com/chriskempson/tomorrow-theme/master/vim/colors/Tomorrow-Night.vim
   // and https://raw.githubusercontent.com/chriskempson/tomorrow-theme/master/vim/colors/Tomorrow.vim
   { palette: 'Tomorrow', name: 'Yellow', light: '#f0c674', deep: '#eab700' },
   { palette: 'Tomorrow', name: 'Green', light: '#b5bd68', deep: '#718c00' },
-  { palette: 'Tomorrow', name: 'Blue', light: '#81a2be', deep: '#4271ae' },
   { palette: 'Tomorrow', name: 'Purple', light: '#b294bb', deep: '#8959a8' },
   // Iceberg: light = the dark theme, deep = the light theme, the terminal colors 1 to 6 of each.
   // Source: https://raw.githubusercontent.com/cocopon/iceberg.vim/master/colors/iceberg.vim
-  { palette: 'Iceberg', name: 'Red', light: '#e27878', deep: '#cc517a' },
-  { palette: 'Iceberg', name: 'Green', light: '#b4be82', deep: '#668e3d' },
   { palette: 'Iceberg', name: 'Orange', light: '#e2a478', deep: '#c57339', lightFrame: '#f6c49e' },
   { palette: 'Iceberg', name: 'Blue', light: '#84a0c6', deep: '#2d539e' },
-  { palette: 'Iceberg', name: 'Purple', light: '#a093c7', deep: '#7759b4' },
-  { palette: 'Iceberg', name: 'Cyan', light: '#89b8c2', deep: '#3f83a6' },
-  // Oceanic Next: base08 to base0F, one set of accents. Green (base0B) is too close to Nord Green (D41).
+  // Oceanic Next: base08 to base0F, one set of accents.
   // Source: https://raw.githubusercontent.com/voronianski/oceanic-next-color-scheme/master/README.md
   { ...oneSet('Oceanic Next', 'Red', '#ec5f67'), lightFrame: '#fcc6d3' },
-  { ...oneSet('Oceanic Next', 'Orange', '#f99157'), lightFrame: '#fed0be' },
-  { ...oneSet('Oceanic Next', 'Yellow', '#fac863'), lightFrame: '#fee2a6' },
   oneSet('Oceanic Next', 'Teal', '#5fb3b3'),
-  { ...oneSet('Oceanic Next', 'Blue', '#6699cc'), lightFrame: '#bbe0fd' },
-  oneSet('Oceanic Next', 'Purple', '#c594c5'),
   oneSet('Oceanic Next', 'Brown', '#ab7967'),
   // Four palettes of the Coolors page, one set of colors each. Coolors names only the palette, so the
-  // color names are Tint's. The colors too pale, too dark or too close to others are left out (D41).
+  // color names are Tint's.
   // Source: https://coolors.co/palettes/popular (the Ocean Blue Serenity of 9 colors, Fiery Red
   // Sunset, Purple Raindrops, and the Fresh Greens of 9 colors)
   oneSet('Ocean Blue Serenity', 'Navy', '#023e8a'),
   { ...oneSet('Ocean Blue Serenity', 'Blue', '#0077b6'), lightFrame: '#8fcdfe' },
-  oneSet('Ocean Blue Serenity', 'Cyan', '#00b4d8'),
   { ...oneSet('Ocean Blue Serenity', 'Sky', '#48cae4'), lightFrame: '#9cecfe' },
   oneSet('Fiery Red Sunset', 'Maroon', '#6a040f'),
   { ...oneSet('Fiery Red Sunset', 'Red', '#d00000'), lightFrame: '#f4b3a8' },
   { ...oneSet('Fiery Red Sunset', 'Orange', '#e85d04'), lightFrame: '#febfa5' },
-  { ...oneSet('Fiery Red Sunset', 'Tangerine', '#f48c06'), lightFrame: '#fdd3b1' },
-  { ...oneSet('Fiery Red Sunset', 'Amber', '#faa307'), lightFrame: '#f3d7a1' },
-  oneSet('Fiery Red Sunset', 'Yellow', '#ffba08'),
-  { ...oneSet('Purple Raindrops', 'Pink', '#f72585'), lightFrame: '#f7c0db' },
-  oneSet('Purple Raindrops', 'Magenta', '#b5179e'),
   oneSet('Purple Raindrops', 'Purple', '#7209b7'),
-  oneSet('Purple Raindrops', 'Violet', '#560bad'),
   { ...oneSet('Purple Raindrops', 'Indigo', '#3a0ca3'), lightFrame: '#b6b5fe' },
   { ...oneSet('Purple Raindrops', 'Blue', '#3f37c9'), lightFrame: '#abbef7' },
-  oneSet('Purple Raindrops', 'Sky', '#4895ef'),
   { ...oneSet('Fresh Greens', 'Mint', '#95d5b2'), lightFrame: '#c1ebd3' },
-  oneSet('Fresh Greens', 'Jade', '#74c69d'),
   { ...oneSet('Fresh Greens', 'Emerald', '#52b788'), lightFrame: '#a7e8c1' },
-  { ...oneSet('Fresh Greens', 'Green', '#40916c'), lightFrame: '#a8debe' },
   oneSet('Fresh Greens', 'Forest', '#2d6a4f'),
   oneSet('Fresh Greens', 'Pine', '#1b4332')
 ]

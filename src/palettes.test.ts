@@ -70,7 +70,7 @@ function named(name: string): ReturnType<typeof windowLibrary>[number] {
   return color
 }
 
-/** The 8 presets and the 100 library colors: name and window color. */
+/** The 8 presets and the 61 library colors: name and window color. */
 const windowColors = (): [name: string, hex: string][] => [
   ...PRESETS.map((preset): [string, string] => [preset.name, preset.hex]),
   ...windowLibrary().map((color): [string, string] => [fullName(color), color.applied])
@@ -90,19 +90,48 @@ const LEFT = [
   'Kanagawa Surimi Orange'
 ]
 
-/** The 10 official colors that took their places (D38). */
-const JOINED = [
-  'Catppuccin Sky',
-  'Catppuccin Lavender',
-  'Nord Yellow',
-  'Nord Light Blue',
-  'Tokyo Night Teal',
-  'Tokyo Night Yellow',
-  'Rosé Pine Leaf',
-  'Solarized Yellow',
-  'Kanagawa Wave Aqua',
-  'Kanagawa Oni Violet 2'
-]
+/** The 39 colors that left the library with D43, with the color that a workspace may have saved. */
+const LEFT_D43: Record<string, string> = {
+  'Catppuccin Red': '#d20f39',
+  'Catppuccin Peach': '#fe640b',
+  'Catppuccin Blue': '#1e66f5',
+  'Gruvbox Aqua': '#427b58',
+  'Nord Frost': '#88c0d0',
+  'Dracula Red': '#cb3a2a',
+  'Dracula Orange': '#a34d14',
+  'Dracula Cyan': '#036a96',
+  'Tokyo Night Magenta': '#9854f1',
+  'Tokyo Night Green': '#587539',
+  'Rosé Pine Foam': '#56949f',
+  'Solarized Red': '#dc322f',
+  'One Dark Red': '#e45649',
+  'One Dark Orange': '#b76b01',
+  'One Dark Cyan': '#0184bc',
+  'Everforest Red': '#f85552',
+  'Everforest Aqua': '#35a77c',
+  'Everforest Blue': '#3a94c5',
+  'Kanagawa Autumn Green': '#6f894e',
+  'Kanagawa Oni Violet 2': '#5d57a3',
+  'Tomorrow Blue': '#4271ae',
+  'Iceberg Red': '#cc517a',
+  'Iceberg Green': '#668e3d',
+  'Iceberg Purple': '#7759b4',
+  'Iceberg Cyan': '#3f83a6',
+  'Oceanic Next Orange': '#f99157',
+  'Oceanic Next Yellow': '#fac863',
+  'Oceanic Next Blue': '#6699cc',
+  'Oceanic Next Purple': '#c594c5',
+  'Ocean Blue Serenity Cyan': '#00b4d8',
+  'Fiery Red Sunset Tangerine': '#f48c06',
+  'Fiery Red Sunset Amber': '#faa307',
+  'Fiery Red Sunset Yellow': '#ffba08',
+  'Purple Raindrops Pink': '#f72585',
+  'Purple Raindrops Magenta': '#b5179e',
+  'Purple Raindrops Violet': '#560bad',
+  'Purple Raindrops Sky': '#4895ef',
+  'Fresh Greens Jade': '#74c69d',
+  'Fresh Greens Green': '#40916c'
+}
 
 /** The palettes with one set of colors for the dark and the light theme. */
 const ONE_SET = [
@@ -115,127 +144,127 @@ const ONE_SET = [
   'Fresh Greens'
 ]
 
-/** The 60 colors of the library before D41: `light`, `deep` and the applied color. */
-const FIRST_60: Record<string, string> = {
-  'Catppuccin Mauve': '#cba6f7 #8839ef #8839ef',
-  'Catppuccin Red': '#f38ba8 #d20f39 #d20f39',
-  'Catppuccin Peach': '#fab387 #fe640b #fe640b',
-  'Catppuccin Sky': '#89dceb #04a5e5 #04a5e5',
-  'Catppuccin Lavender': '#b4befe #7287fd #7287fd',
-  'Catppuccin Blue': '#89b4fa #1e66f5 #1e66f5',
-  'Gruvbox Red': '#cc241d #9d0006 #9d0006',
-  'Gruvbox Green': '#98971a #79740e #79740e',
-  'Gruvbox Blue': '#458588 #076678 #076678',
-  'Gruvbox Purple': '#b16286 #8f3f71 #8f3f71',
-  'Gruvbox Aqua': '#689d6a #427b58 #427b58',
-  'Gruvbox Orange': '#d65d0e #af3a03 #af3a03',
-  'Nord Frost': '#88c0d0 #88c0d0 #88c0d0',
-  'Nord Blue': '#5e81ac #5e81ac #5e81ac',
-  'Nord Yellow': '#ebcb8b #ebcb8b #e9c783',
-  'Nord Light Blue': '#81a1c1 #81a1c1 #81a1c1',
-  'Nord Green': '#a3be8c #a3be8c #a3be8c',
-  'Nord Purple': '#b48ead #b48ead #b48ead',
-  'Dracula Purple': '#bd93f9 #644ac9 #644ac9',
-  'Dracula Pink': '#ff79c6 #a3144d #a3144d',
-  'Dracula Red': '#ff5555 #cb3a2a #cb3a2a',
-  'Dracula Orange': '#ffb86c #a34d14 #a34d14',
-  'Dracula Green': '#50fa7b #14710a #14710a',
-  'Dracula Cyan': '#8be9fd #036a96 #036a96',
-  'Tokyo Night Teal': '#1abc9c #118c74 #118c74',
-  'Tokyo Night Yellow': '#e0af68 #8c6c3e #8c6c3e',
-  'Tokyo Night Magenta': '#bb9af7 #9854f1 #9854f1',
-  'Tokyo Night Red': '#f7768e #f52a65 #f52a65',
-  'Tokyo Night Orange': '#ff9e64 #b15c00 #b15c00',
-  'Tokyo Night Green': '#9ece6a #587539 #587539',
-  'Rosé Pine Love': '#eb6f92 #b4637a #b4637a',
-  'Rosé Pine Gold': '#f6c177 #ea9d34 #ea9d34',
-  'Rosé Pine Rose': '#ebbcba #d7827e #d7827e',
-  'Rosé Pine Leaf': '#95b1ac #6d8f89 #6d8f89',
-  'Rosé Pine Foam': '#9ccfd8 #56949f #56949f',
-  'Rosé Pine Iris': '#c4a7e7 #907aa9 #907aa9',
-  'Solarized Yellow': '#b58900 #b58900 #b58900',
-  'Solarized Red': '#dc322f #dc322f #dc322f',
-  'Solarized Magenta': '#d33682 #d33682 #d33682',
-  'Solarized Violet': '#6c71c4 #6c71c4 #6c71c4',
-  'Solarized Blue': '#268bd2 #268bd2 #268bd2',
-  'Solarized Cyan': '#2aa198 #2aa198 #2aa198',
-  'One Dark Red': '#e06c75 #e45649 #e45649',
-  'One Dark Green': '#98c379 #50a14f #50a14f',
-  'One Dark Orange': '#d19a66 #b76b01 #b76b01',
-  'One Dark Blue': '#61afef #4078f2 #4078f2',
-  'One Dark Purple': '#c678dd #a626a4 #a626a4',
-  'One Dark Cyan': '#56b6c2 #0184bc #0184bc',
-  'Everforest Red': '#e67e80 #f85552 #f85552',
-  'Everforest Orange': '#e69875 #f57d26 #f57d26',
-  'Everforest Green': '#a7c080 #8da101 #8da101',
-  'Everforest Aqua': '#83c092 #35a77c #35a77c',
-  'Everforest Blue': '#7fbbb3 #3a94c5 #3a94c5',
-  'Everforest Purple': '#d699b6 #df69ba #df69ba',
-  'Kanagawa Crystal Blue': '#7e9cd8 #4d699b #4d699b',
-  'Kanagawa Oni Violet': '#957fb8 #624c83 #624c83',
-  'Kanagawa Wave Aqua': '#7aa89f #597b75 #597b75',
-  'Kanagawa Autumn Red': '#c34043 #c84053 #c84053',
-  'Kanagawa Autumn Green': '#76946a #6f894e #6f894e',
-  'Kanagawa Oni Violet 2': '#b8b4d0 #5d57a3 #5d57a3'
+/** The 61 colors of D43 with their values before it (commit 1f99c3d): `light`, `deep`, applied, light frame. */
+const LIBRARY_61: Record<string, string> = {
+  'Catppuccin Mauve': '#cba6f7 #8839ef #8839ef #cfb8f4',
+  'Catppuccin Sky': '#89dceb #04a5e5 #04a5e5 #a7deff',
+  'Catppuccin Lavender': '#b4befe #7287fd #7287fd #c6d2ff',
+  'Gruvbox Red': '#cc241d #9d0006 #9d0006 #ffab9f',
+  'Gruvbox Green': '#98971a #79740e #79740e #d1d093',
+  'Gruvbox Blue': '#458588 #076678 #076678 #9cd0de',
+  'Gruvbox Purple': '#b16286 #8f3f71 #8f3f71 #f1b1d5',
+  'Gruvbox Orange': '#d65d0e #af3a03 #af3a03 #f7ae94',
+  'Nord Blue': '#5e81ac #5e81ac #5e81ac #b7d2f1',
+  'Nord Yellow': '#ebcb8b #ebcb8b #e9c783 #f6deaf',
+  'Nord Light Blue': '#81a1c1 #81a1c1 #81a1c1 #c2d9f1',
+  'Nord Green': '#a3be8c #a3be8c #a3be8c #cfe3bf',
+  'Nord Purple': '#b48ead #b48ead #b48ead #e8cce2',
+  'Dracula Purple': '#bd93f9 #644ac9 #644ac9 #cec5f4',
+  'Dracula Pink': '#ff79c6 #a3144d #a3144d #ffaac3',
+  'Dracula Green': '#50fa7b #14710a #14710a #9ed997',
+  'Tokyo Night Teal': '#1abc9c #118c74 #118c74 #9adeca',
+  'Tokyo Night Yellow': '#e0af68 #8c6c3e #8c6c3e #e1c8a7',
+  'Tokyo Night Red': '#f7768e #f52a65 #f52a65 #f9c0c5',
+  'Tokyo Night Orange': '#ff9e64 #b15c00 #b15c00 #febd8f',
+  'Rosé Pine Love': '#eb6f92 #b4637a #b4637a #f2bacf',
+  'Rosé Pine Gold': '#f6c177 #ea9d34 #ea9d34 #ffd19d',
+  'Rosé Pine Rose': '#ebbcba #d7827e #d7827e #ffc7c5',
+  'Rosé Pine Leaf': '#95b1ac #6d8f89 #6d8f89 #bed7d2',
+  'Rosé Pine Iris': '#c4a7e7 #907aa9 #907aa9 #d9c9ec',
+  'Solarized Yellow': '#b58900 #b58900 #b58900 #efcf8b',
+  'Solarized Magenta': '#d33682 #d33682 #d33682 #feb5d4',
+  'Solarized Violet': '#6c71c4 #6c71c4 #6c71c4 #c3caff',
+  'Solarized Blue': '#268bd2 #268bd2 #268bd2 #a6d6ff',
+  'Solarized Cyan': '#2aa198 #2aa198 #2aa198 #9ce2da',
+  'One Dark Green': '#98c379 #50a14f #50a14f #abe3a8',
+  'One Dark Blue': '#61afef #4078f2 #4078f2 #b8c7f5',
+  'One Dark Purple': '#c678dd #a626a4 #a626a4 #edb1ef',
+  'Everforest Orange': '#e69875 #f57d26 #f57d26 #ffcba5',
+  'Everforest Green': '#a7c080 #8da101 #8da101 #cddf8b',
+  'Everforest Purple': '#d699b6 #df69ba #df69ba #ffbfe7',
+  'Kanagawa Crystal Blue': '#7e9cd8 #4d699b #4d699b #afcbed',
+  'Kanagawa Oni Violet': '#957fb8 #624c83 #624c83 #cdbde9',
+  'Kanagawa Wave Aqua': '#7aa89f #597b75 #597b75 #b5d1cd',
+  'Kanagawa Autumn Red': '#c34043 #c84053 #c84053 #ffb8ba',
+  'Tomorrow Yellow': '#f0c674 #eab700 #eab700 #fcda86',
+  'Tomorrow Green': '#b5bd68 #718c00 #718c00 #c3da8f',
+  'Tomorrow Purple': '#b294bb #8959a8 #8959a8 #dfbcf8',
+  'Iceberg Orange': '#e2a478 #c57339 #c57339 #f6c49e',
+  'Iceberg Blue': '#84a0c6 #2d539e #2d539e #a7c6ff',
+  'Oceanic Next Red': '#ec5f67 #ec5f67 #ec5f67 #fcc6d3',
+  'Oceanic Next Teal': '#5fb3b3 #5fb3b3 #5fb3b3 #ace4e3',
+  'Oceanic Next Brown': '#ab7967 #ab7967 #ab7967 #eec7b9',
+  'Ocean Blue Serenity Navy': '#023e8a #023e8a #023e8a #99c2ff',
+  'Ocean Blue Serenity Blue': '#0077b6 #0077b6 #0077b6 #8fcdfe',
+  'Ocean Blue Serenity Sky': '#48cae4 #48cae4 #48cae4 #9cecfe',
+  'Fiery Red Sunset Maroon': '#6a040f #6a040f #6a040f #f2a6a0',
+  'Fiery Red Sunset Red': '#d00000 #d00000 #d00000 #f4b3a8',
+  'Fiery Red Sunset Orange': '#e85d04 #e85d04 #e85d04 #febfa5',
+  'Purple Raindrops Purple': '#7209b7 #7209b7 #7209b7 #d4b3ff',
+  'Purple Raindrops Indigo': '#3a0ca3 #3a0ca3 #3a0ca3 #b6b5fe',
+  'Purple Raindrops Blue': '#3f37c9 #3f37c9 #3f37c9 #abbef7',
+  'Fresh Greens Mint': '#95d5b2 #95d5b2 #95d5b2 #c1ebd3',
+  'Fresh Greens Emerald': '#52b788 #52b788 #52b788 #a7e8c1',
+  'Fresh Greens Forest': '#2d6a4f #2d6a4f #2d6a4f #a8d2bc',
+  'Fresh Greens Pine': '#1b4332 #1b4332 #1b4332 #a8c6b7'
 }
 
-test('the library has 100 colors of 17 palettes, in this order (D41)', () => {
+test('the library has the 61 colors of D43 in 17 palettes, in this order', () => {
   assert.deepEqual(
     PALETTES.map((palette) => [palette, LIBRARY.filter((color) => color.palette === palette).length]),
     [
-      ['Catppuccin', 6],
-      ['Gruvbox', 6],
-      ['Nord', 6],
-      ['Dracula', 6],
-      ['Tokyo Night', 6],
-      ['Rosé Pine', 6],
-      ['Solarized', 6],
-      ['One Dark', 6],
-      ['Everforest', 6],
-      ['Kanagawa', 6],
-      ['Tomorrow', 4],
-      ['Iceberg', 6],
-      ['Oceanic Next', 7],
-      ['Ocean Blue Serenity', 4],
-      ['Fiery Red Sunset', 6],
-      ['Purple Raindrops', 7],
-      ['Fresh Greens', 6]
+      ['Catppuccin', 3],
+      ['Gruvbox', 5],
+      ['Nord', 5],
+      ['Dracula', 3],
+      ['Tokyo Night', 4],
+      ['Rosé Pine', 5],
+      ['Solarized', 5],
+      ['One Dark', 3],
+      ['Everforest', 3],
+      ['Kanagawa', 4],
+      ['Tomorrow', 3],
+      ['Iceberg', 2],
+      ['Oceanic Next', 3],
+      ['Ocean Blue Serenity', 3],
+      ['Fiery Red Sunset', 3],
+      ['Purple Raindrops', 3],
+      ['Fresh Greens', 4]
     ]
   )
-  assert.equal(LIBRARY.length, 100)
+  assert.equal(LIBRARY.length, 61)
+  assert.deepEqual(LIBRARY.map(fullName), Object.keys(LIBRARY_61))
 })
 
-test('the 40 colors of the 7 new palettes apply the official values of D41 as they are', () => {
-  const values = Object.fromEntries(
-    PALETTES.slice(10).map((palette) => [
-      palette,
-      windowLibrary()
-        .filter((color) => color.palette === palette)
-        .map((color) => color.applied)
-        .join(' ')
-    ])
-  )
-  assert.deepEqual(values, {
-    Tomorrow: '#eab700 #718c00 #4271ae #8959a8',
-    Iceberg: '#cc517a #668e3d #c57339 #2d539e #7759b4 #3f83a6',
-    'Oceanic Next': '#ec5f67 #f99157 #fac863 #5fb3b3 #6699cc #c594c5 #ab7967',
-    'Ocean Blue Serenity': '#023e8a #0077b6 #00b4d8 #48cae4',
-    'Fiery Red Sunset': '#6a040f #d00000 #e85d04 #f48c06 #faa307 #ffba08',
-    'Purple Raindrops': '#f72585 #b5179e #7209b7 #560bad #3a0ca3 #3f37c9 #4895ef',
-    'Fresh Greens': '#95d5b2 #74c69d #52b788 #40916c #2d6a4f #1b4332'
-  })
-})
-
-test('no color of the library before D41 changed: the first 60 keep their name, place and values', () => {
-  const first = windowLibrary().slice(0, 60)
-  assert.deepEqual(first.map(fullName), Object.keys(FIRST_60))
-  for (const color of first) {
-    assert.equal(`${color.light} ${color.deep} ${color.applied}`, FIRST_60[fullName(color)], fullName(color))
+test('no color of the library changed with D43: the 61 keep their values and their light frame', () => {
+  for (const color of windowLibrary()) {
+    const values = `${color.light} ${color.deep} ${color.applied} ${lightFrameOf(color.applied)}`
+    assert.equal(values, LIBRARY_61[fullName(color)], fullName(color))
   }
 })
 
-test('the library holds at least 50 colors from the 17 palettes, each { palette, name, light, deep }', () => {
-  assert.ok(LIBRARY.length >= 50, `${LIBRARY.length} colors`)
+test('a saved color that left the library with D43 stays, and no one-time move gives one (D43)', () => {
+  assert.equal(Object.keys(LEFT_D43).length, 39)
+  const left = new Set(Object.values(LEFT_D43))
+  for (const [name, hex] of Object.entries(LEFT_D43)) {
+    assert.ok(!LIBRARY.some((color) => fullName(color) === name), `${name} left`)
+    // The applied color, and the colors Tint 1.0.0 and 1.1.0 to 1.3.0 saved for the same name.
+    for (const saved of [hex, V1_APPLIED.get(name), CALM_APPLIED.get(name)]) {
+      if (saved) {
+        assert.deepEqual([appliedOfLight(saved), calmOf(saved), officialOf(saved)], [undefined, undefined, undefined], `${name} ${saved}`)
+      }
+    }
+    // It has no library name now, so it shows its hex value.
+    assert.equal(libraryColorOf(hex), undefined, `${name} ${hex}`)
+  }
+  for (const saved of [...V1_APPLIED.values(), ...CALM_APPLIED.values(), ...LIBRARY.map((color) => color.light)]) {
+    for (const moved of [appliedOfLight(saved), calmOf(saved), officialOf(saved)]) {
+      assert.ok(!moved || !left.has(moved), `${saved} moves to ${moved}`)
+    }
+  }
+})
+
+test('each library color is { palette, name, light, deep } of one of the 17 palettes', () => {
   assert.deepEqual([...new Set(LIBRARY.map((color) => color.palette))], [...PALETTES])
   assert.equal(PALETTES.length, 17)
   for (const color of LIBRARY) {
@@ -263,17 +292,15 @@ test('a palette with one set of colors has deep equal to light; every other one,
   // Alucard, the light theme of Dracula.
   assert.deepEqual(
     Object.fromEntries(LIBRARY.filter((color) => color.palette === 'Dracula').map((color) => [color.name, color.deep])),
-    { Purple: '#644ac9', Pink: '#a3144d', Red: '#cb3a2a', Orange: '#a34d14', Green: '#14710a', Cyan: '#036a96' }
+    { Purple: '#644ac9', Pink: '#a3144d', Green: '#14710a' }
   )
 })
 
-test('10 colors left the library and 10 official colors of the same palettes took their places (D38)', () => {
-  // The 10 palettes of D38.
-  const names = LIBRARY.filter((color) => PALETTES.indexOf(color.palette as (typeof PALETTES)[number]) < 10).map(fullName)
-  assert.equal(names.length, 60)
+test('each color that Tint 1.0.0 had is in the library, or left with D38 or D43', () => {
+  const names = LIBRARY.map(fullName)
+  const gone = [...V1_APPLIED.keys()].filter((name) => !names.includes(name))
+  assert.deepEqual(gone.filter((name) => !(name in LEFT_D43)).sort(), [...LEFT].sort())
   assert.deepEqual(names.filter((name) => LEFT.includes(name)), [])
-  assert.deepEqual(names.filter((name) => !V1_APPLIED.has(name)).sort(), [...JOINED].sort())
-  assert.deepEqual([...V1_APPLIED.keys()].filter((name) => !names.includes(name)).sort(), [...LEFT].sort())
 })
 
 test('every applied library color keeps the tab tokens and passes the D3 walk and the D4 frame', () => {
@@ -331,33 +358,17 @@ test('a library color applies its official light theme value as it is; only Nord
   // The official values, not the calm band of D20.
   assert.equal(named('Catppuccin Mauve').applied, '#8839ef')
   assert.equal(named('Gruvbox Red').applied, '#9d0006')
-  assert.equal(named('Dracula Cyan').applied, '#036a96')
+  assert.equal(named('Dracula Green').applied, '#14710a')
   assert.equal(named('Rosé Pine Gold').applied, '#ea9d34')
 })
 
-test('the 10 new library colors apply the official value of their palette (D38)', () => {
-  assert.deepEqual(Object.fromEntries(JOINED.map((name) => [name, named(name).deep])), {
-    'Catppuccin Sky': '#04a5e5',
-    'Catppuccin Lavender': '#7287fd',
-    'Nord Yellow': '#ebcb8b',
-    'Nord Light Blue': '#81a1c1',
-    'Tokyo Night Teal': '#118c74',
-    'Tokyo Night Yellow': '#8c6c3e',
-    'Rosé Pine Leaf': '#6d8f89',
-    'Solarized Yellow': '#b58900',
-    'Kanagawa Wave Aqua': '#597b75',
-    'Kanagawa Oni Violet 2': '#5d57a3'
-  })
-})
-
-/** How many of the 8 presets and 100 library colors keep white tab text at 4.5. */
-const WHITE_TEXT = 49
+/** How many of the 8 presets and 61 library colors keep white tab text at 4.5. */
+const WHITE_TEXT = 36
 
 /** The library colors so dark that their active tab is the darker shade of D29. */
 const DARK = [
   'Ocean Blue Serenity Navy',
   'Fiery Red Sunset Maroon',
-  'Purple Raindrops Violet',
   'Purple Raindrops Indigo',
   'Fresh Greens Pine'
 ]
@@ -365,8 +376,8 @@ const DARK = [
 /** The angle between two hues, in degrees (0 to 180). */
 const hueGap = (a: number, b: number): number => Math.abs(((a - b + 540) % 360) - 180)
 
-test('every two library colors are at least LIBRARY_MIN_DISTANCE apart in the window (D38)', () => {
-  assert.equal(LIBRARY_MIN_DISTANCE, 0.03)
+test('every two library colors are at least LIBRARY_MIN_DISTANCE apart in the window (D38, D43)', () => {
+  assert.equal(LIBRARY_MIN_DISTANCE, 0.06)
   const colors = windowLibrary()
   for (const [index, a] of colors.entries()) {
     for (const b of colors.slice(index + 1)) {
@@ -457,7 +468,8 @@ test('library names: colorNameOf, favoriteNameOf, libraryColorOf', () => {
   assert.equal(libraryColorOf('#14710a')?.light, '#50fa7b')
   assert.equal(colorNameOf('#50fa7b', DEFAULT_FAVORITES), 'Dracula Green')
   assert.equal(favoriteNameOf('#50fa7b'), 'Dracula Green')
-  assert.equal(colorNameOf('#fe640b', DEFAULT_FAVORITES), 'Catppuccin Peach')
+  assert.equal(colorNameOf('#04a5e5', DEFAULT_FAVORITES), 'Catppuccin Sky')
+  assert.equal(colorNameOf('#fe640b', DEFAULT_FAVORITES), null, 'Catppuccin Peach left with D43')
 })
 
 test('randomLibraryColor never gives the present color by its light, deep or applied hex', () => {
@@ -638,7 +650,7 @@ test('calmOf moves a color saved by Tint 1.0.0 to its official color, else undef
     assert.ok(!lights.has(old) && !PRESETS.some((preset) => preset.hex === old), old)
     assert.ok(windowLibrary().every((other) => other === color || other.applied !== old), old)
     // A color that left the library stays as it is.
-    assert.equal(color === undefined, LEFT.includes(name), name)
+    assert.equal(color === undefined, LEFT.includes(name) || name in LEFT_D43, name)
     assert.equal(calmOf(old), !color || old === color.applied ? undefined : color.applied, name)
   }
   for (const color of windowLibrary()) {
@@ -668,7 +680,8 @@ test('officialOf moves a color saved by Tint 1.1.0 to 1.3.0 to its official colo
     assert.equal(officialOf(color.applied), undefined, fullName(color))
   }
   assert.equal(officialOf('#6c50a3'), '#8839ef')
-  assert.equal(officialOf('#356c7a'), '#88c0d0', 'Nord Frost')
+  assert.equal(officialOf('#43658f'), '#5e81ac', 'Nord Blue')
+  assert.equal(officialOf('#356c7a'), undefined, 'Nord Frost left the library')
   assert.equal(officialOf('#624c83'), undefined, 'Kanagawa Oni Violet has the same color now')
   assert.equal(officialOf('#9b414c'), undefined, 'Nord Red left the library')
   assert.equal(officialOf('#ff6600'), undefined)
@@ -680,7 +693,7 @@ test('light: every preset and library color passes every checked pair, a white a
     ...PRESETS.map((preset) => [preset.name, preset.hex]),
     ...windowLibrary().map((color) => [fullName(color), color.applied])
   ]
-  assert.equal(colors.length, 108)
+  assert.equal(colors.length, 69)
   const lightTerminal = buildAppearance(null, 'light').terminal
   for (const [name, hex] of colors) {
     const { app, terminal } = appearanceOf(hex, 'light')
@@ -777,8 +790,8 @@ test('light: a tuned library color after one Lighten or Darken keeps the hue and
 })
 
 test('light: a color with no origin, or an untuned origin, gets the computed light frame (D26, D31)', () => {
-  const cyan = named('One Dark Cyan')
-  const stepped = adjustLightness(cyan.applied, LIGHTNESS_STEP)
+  const blue = named('One Dark Blue')
+  const stepped = adjustLightness(blue.applied, LIGHTNESS_STEP)
   assert.equal(lightFrameOf(stepped), lightFrameColor(stepped))
   assert.equal(lightFrameOf(stepped, null), lightFrameColor(stepped))
   assert.equal(appearanceOf(stepped, 'light').app, buildAppearance(stepped, 'light').app)
@@ -796,7 +809,7 @@ test('light: every two library colors and presets get light frames at least LIGH
     ...PRESETS.map((preset) => [preset.name, lightFrameOf(preset.hex)]),
     ...windowLibrary().map((color) => [fullName(color), lightFrameOf(color.applied)])
   ]
-  assert.equal(frames.length, 108)
+  assert.equal(frames.length, 69)
   for (let i = 0; i < frames.length; i += 1) {
     for (let j = i + 1; j < frames.length; j += 1) {
       const [nameA, frameA] = frames[i]
@@ -806,7 +819,5 @@ test('light: every two library colors and presets get light frames at least LIGH
     }
   }
   assert.equal(LIGHT_FRAME_MIN_DISTANCE, 0.02)
-  // A pair that shared one frame before D32 (Kanagawa Surimi Orange of the other pair left).
-  assert.notEqual(lightFrameOf(named('Catppuccin Red').applied), lightFrameOf(named('Solarized Red').applied))
   assert.equal(oklabDistance('#f6c3c2', '#f6c3c2'), 0)
 })
