@@ -8,6 +8,7 @@ import {
   MODE_WATCH,
   NOTE_MS,
   THEME_SETTLE_MS,
+  TIP_MS,
   answered,
   centerOf,
   clearNote,
@@ -30,6 +31,8 @@ import {
   revealsFrom,
   schemeOf,
   themeSeen,
+  tipMarkup,
+  tipPosition,
   withReadout,
   withTint,
   type Action,
@@ -43,7 +46,7 @@ import {
 } from './panel-view'
 import type { TintState } from './protocol'
 
-let view: ViewState = INITIAL
+let view: ViewState = { ...INITIAL, mac: /Mac/.test(navigator.userAgent) }
 let noteTimer: ReturnType<typeof setTimeout> | undefined
 /** What the panel knows of Orca's light or dark mode (D27); the page class gives the first one. */
 let watch: ModeWatch = themeSeen(MODE_WATCH, schemeOf(document.documentElement.classList))
@@ -63,6 +66,66 @@ document.head.appendChild(style)
 
 const root = document.createElement('div')
 document.body.appendChild(root)
+
+/** The one tooltip; it is hidden from screen readers, which get the label and `aria-keyshortcuts`. */
+const tip = document.createElement('div')
+tip.className = 'tip'
+tip.hidden = true
+tip.setAttribute('aria-hidden', 'true')
+document.body.appendChild(tip)
+/** The button the pointer or the focus is on, and the wait before its tooltip shows. */
+let tipFor: HTMLElement | null = null
+let tipTimer: ReturnType<typeof setTimeout> | undefined
+/**
+ * The pressed button by its `data-key` and place: its tooltip stays away until the pointer or the
+ * focus leaves it. The new color of a press is drawn in a view transition, which takes the pointer
+ * from the button and gives it back, so only a move out of `box` counts as leaving.
+ */
+let tipDone: { key: string | undefined; box: DOMRect } | null = null
+/** True while `draw` replaces the buttons, whose focus events mean nothing to the tooltip. */
+let drawing = false
+
+function hideTip(): void {
+  clearTimeout(tipTimer)
+  tip.hidden = true
+}
+
+function showTip(button: HTMLElement): void {
+  if (!button.isConnected) {
+    return
+  }
+  tip.innerHTML = tipMarkup(button.dataset.tip ?? '', button.dataset.keys)
+  // At the left edge first, so that the width it needs is measured.
+  tip.style.left = '0px'
+  tip.hidden = false
+  const size = tip.getBoundingClientRect()
+  const page = { width: document.documentElement.clientWidth, height: window.innerHeight }
+  const { x, y } = tipPosition(button.getBoundingClientRect(), size, page)
+  tip.style.left = `${x}px`
+  tip.style.top = `${y}px`
+}
+
+/** Shows the tooltip of `button` after `TIP_MS`; null or a button with no tooltip hides it. */
+function aimTip(target: Element | null): void {
+  const button = target?.closest<HTMLElement>('[data-tip]') ?? null
+  if (drawing || button === tipFor) {
+    return
+  }
+  hideTip()
+  tipFor = button
+  if (button && button.dataset.key !== tipDone?.key) {
+    tipDone = null
+  }
+  if (button && !tipDone) {
+    tipTimer = setTimeout(() => showTip(button), TIP_MS)
+  }
+}
+
+/** Hides the tooltip after a press or Escape, until the pointer or the focus leaves the button. */
+function dismissTip(): void {
+  hideTip()
+  tipDone = tipFor && { key: tipFor.dataset.key, box: tipFor.getBoundingClientRect() }
+}
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -116,6 +179,7 @@ function draw(html: string, turned: boolean): void {
   const caret =
     active instanceof HTMLInputElement && active.type === 'text' ? [active.selectionStart, active.selectionEnd] : null
   const old = keyedButtons()
+  drawing = true
   root.innerHTML = html
   const fresh = keyedButtons().map((item) => {
     const source = item.element.outerHTML
@@ -144,6 +208,11 @@ function draw(html: string, turned: boolean): void {
     }
   }
   scroller.scrollTop = top
+  drawing = false
+  if (tipFor && !tipFor.isConnected) {
+    hideTip()
+    tipFor = null
+  }
 }
 
 /**
@@ -344,6 +413,7 @@ const isCustomPicker = (target: EventTarget | null): target is HTMLInputElement 
   target instanceof HTMLInputElement && target.dataset.picker === 'custom'
 
 root.addEventListener('click', (event) => {
+  dismissTip()
   // A press opens the system color picker: from now on its colors are the person's (task 28).
   if (isCustomPicker(event.target)) {
     run({ type: 'pickerOpen' })
@@ -386,6 +456,7 @@ root.addEventListener('change', (event) => {
 root.addEventListener('keydown', (event) => {
   const target = event.target as HTMLElement
   if (event.key === 'Escape') {
+    dismissTip()
     // Before the arrow keys, so Escape on a favorite tile also closes the form.
     if (view.confirmReset && target.closest('[data-form="reset"]')) {
       event.preventDefault()
@@ -445,6 +516,28 @@ root.addEventListener('mouseover', (event) => readout(readoutOf(event.target) ||
 root.addEventListener('mouseleave', () => readout(readoutOf(document.activeElement)))
 root.addEventListener('focusin', (event) => readout(readoutOf(event.target)))
 root.addEventListener('focusout', (event) => readout(readoutOf(event.relatedTarget)))
+
+root.addEventListener('mouseover', (event) => aimTip(event.target instanceof Element ? event.target : null))
+root.addEventListener('mouseleave', () => aimTip(null))
+root.addEventListener('focusin', (event) => {
+  if (event.target instanceof Element && event.target.matches(':focus-visible')) {
+    aimTip(event.target)
+  }
+})
+root.addEventListener('focusout', () => {
+  aimTip(null)
+  if (!drawing) {
+    tipDone = null
+  }
+})
+document.addEventListener('mousemove', ({ clientX: x, clientY: y }) => {
+  const box = tipDone?.box
+  if (box && (x < box.left || x > box.right || y < box.top || y > box.bottom)) {
+    tipDone = null
+  }
+})
+window.addEventListener('scroll', hideTip, { passive: true })
+window.addEventListener('blur', hideTip)
 
 orca.plugin.on('tint.changed', (state) => {
   view = withTint(view, state)

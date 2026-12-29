@@ -19,6 +19,8 @@ import type { Mode } from './theme'
 export const DEFAULT_PICK = '#44419a'
 /** How long the Copy message shows, in milliseconds. */
 export const NOTE_MS = 2000
+/** How long the pointer or the focus rests on a button before its tooltip shows, in milliseconds. */
+export const TIP_MS = 300
 export const INVALID_HEX = 'Not a hex color. Use #rgb or #rrggbb.'
 
 // Motion (D37), in milliseconds: the press reaction, Random's dice turn, the sun and moon turn and
@@ -64,6 +66,8 @@ export interface ViewState {
    * left open, sends its color again (a little darker) when Orca changes the app appearance.
    */
   readonly picking: boolean
+  /** True on macOS, where the shortcuts have other keys. */
+  readonly mac: boolean
 }
 
 export const INITIAL: ViewState = {
@@ -76,7 +80,8 @@ export const INITIAL: ViewState = {
   note: null,
   error: null,
   readout: '',
-  picking: false
+  picking: false,
+  mac: false
 }
 
 /** One request to the worker, as `orca.plugin.request(name, input)` takes it. */
@@ -455,6 +460,72 @@ const ICONS = {
 const disabledIf = (off: boolean): string => (off ? ' disabled' : '')
 const attr = (name: string, value: string): string => ` ${name}="${escapeHtml(value)}"`
 
+// Tooltips with the shortcut of a button. src/panel.ts shows them from `data-tip` and `data-keys`.
+
+/** The shortcuts of the panel buttons, as `contributes.keybindings` of orca-plugin.json has them. */
+export const SHORTCUTS = {
+  random: 'Cmd+Ctrl+Shift+K',
+  clear: 'Mod+Alt+0',
+  toggleMode: 'Mod+Alt+L',
+  /** Followed by the number of the slot. */
+  favorite: 'Mod+Alt+'
+} as const
+
+/** Each modifier in the order macOS writes them: its key cap there, its cap elsewhere, its ARIA name. */
+const MODIFIERS = [
+  ['Ctrl', '⌃', 'Ctrl', 'Control'],
+  ['Alt', '⌥', 'Alt', 'Alt'],
+  ['Shift', '⇧', 'Shift', 'Shift'],
+  ['Cmd', '⌘', '', 'Meta']
+] as const
+
+/** The key caps and the `aria-keyshortcuts` value of `shortcut`, or null when the platform has no such key. */
+export function keysOf(shortcut: string, mac: boolean): { caps: string[]; aria: string } | null {
+  const parts = shortcut.split('+').map((part) => (part === 'Mod' ? (mac ? 'Cmd' : 'Ctrl') : part))
+  if (!mac && parts.includes('Cmd')) {
+    return null
+  }
+  const key = parts[parts.length - 1]
+  const modifiers = MODIFIERS.filter(([name]) => parts.includes(name))
+  return {
+    caps: [...modifiers.map(([, onMac, other]) => (mac ? onMac : other)), key],
+    aria: [...modifiers.map(([, , , aria]) => aria), key].join('+')
+  }
+}
+
+/** The attributes of a button with a tooltip: its text, its key caps and `aria-keyshortcuts`; no `title`. */
+function tipAttrs(text: string, shortcut: string, mac: boolean): string {
+  const keys = keysOf(shortcut, mac)
+  return attr('data-tip', text) + (keys ? attr('data-keys', keys.caps.join(' ')) + attr('aria-keyshortcuts', keys.aria) : '')
+}
+
+/** The content of the tooltip for `data-tip` and `data-keys`. */
+export function tipMarkup(text: string, keys: string | undefined): string {
+  const caps = keys ? `<span class="keys">${keys.split(' ').map((key) => `<kbd>${escapeHtml(key)}</kbd>`).join('')}</span>` : ''
+  return `<span class="tip-text">${escapeHtml(text)}</span>${caps}`
+}
+
+/** The space between a tooltip and its button, and between a tooltip and the panel edge, in pixels. */
+const TIP_GAP = 6
+const TIP_MARGIN = 8
+
+/**
+ * The top left corner of a tooltip of size `tip` for the button `box`: centered below it, above it
+ * when there is no room below, and inside the panel of size `panel`.
+ */
+export function tipPosition(
+  box: { readonly left: number; readonly top: number; readonly width: number; readonly height: number },
+  tip: { readonly width: number; readonly height: number },
+  panel: { readonly width: number; readonly height: number }
+): Origin {
+  const inside = (value: number, size: number, limit: number): number =>
+    Math.round(Math.max(TIP_MARGIN, Math.min(value, limit - TIP_MARGIN - size)))
+  const below = box.top + box.height + TIP_GAP
+  const above = box.top - TIP_GAP - tip.height
+  const y = below + tip.height + TIP_MARGIN > panel.height && above >= TIP_MARGIN ? above : below
+  return { x: inside(box.left + box.width / 2 - tip.width / 2, tip.width, panel.width), y: inside(y, tip.height, panel.height) }
+}
+
 /** Parts 1 and 2: the workspace line and the current swatch, or the box of the state. */
 function currentMarkup(state: ViewState): string {
   const tint = state.tint
@@ -490,8 +561,8 @@ function actionsMarkup(state: ViewState): string {
   const off = !interactive(state)
   const noColor = off || !colorOf(state)
   const mode = state.tint?.mode ?? 'dark'
-  const icon = (action: string, label: string, glyph: string, disabled: boolean): string =>
-    `<button type="button" class="icon-button" data-action="${action}" data-key="${action}"${attr('aria-label', label)}${attr('title', label)}${disabledIf(disabled)}>${glyph}</button>`
+  const icon = (action: string, label: string, glyph: string, disabled: boolean, shortcut?: string): string =>
+    `<button type="button" class="icon-button" data-action="${action}" data-key="${action}"${attr('aria-label', label)}${shortcut ? tipAttrs(label, shortcut, state.mac) : attr('title', label)}${disabledIf(disabled)}>${glyph}</button>`
   const note = state.note
     ? state.note.copied
       ? `Copied ${state.note.hex}`
@@ -499,12 +570,12 @@ function actionsMarkup(state: ViewState): string {
     : ''
   return (
     '<div class="actions">' +
-    `<button type="button" class="random" data-action="random" data-key="random" title="Random color"${disabledIf(off)}>${ICONS.dices}<span>Random</span></button>` +
+    `<button type="button" class="random" data-action="random" data-key="random"${tipAttrs('Random color', SHORTCUTS.random, state.mac)}${disabledIf(off)}>${ICONS.dices}<span>Random</span></button>` +
     icon('darken', 'Darken color', ICONS.circleMinus, noColor) +
     icon('lighten', 'Lighten color', ICONS.circlePlus, noColor) +
     icon('copy', 'Copy hex', state.note?.copied ? ICONS.check : ICONS.copy, noColor) +
-    icon('clear', 'Clear color', ICONS.eraser, noColor) +
-    icon('toggleMode', modeLabel(mode), mode === 'light' ? ICONS.moon : ICONS.sun, state.tint === null) +
+    icon('clear', 'Clear color', ICONS.eraser, noColor, SHORTCUTS.clear) +
+    icon('toggleMode', modeLabel(mode), mode === 'light' ? ICONS.moon : ICONS.sun, state.tint === null, SHORTCUTS.toggleMode) +
     '</div>' +
     `<p class="note" aria-live="polite">${escapeHtml(note)}</p>` +
     `<p class="error" role="alert">${escapeHtml(state.error ?? '')}</p>`
@@ -534,11 +605,13 @@ function tileMarkup(state: ViewState, slot: number, tabStop: number): string {
   const label = state.editing ? `Edit favorite ${slot}: ${favorite.name}` : `Favorite ${slot}: ${text}`
   const current = color !== null && favorite.hex === color
   const ringed = state.form ? state.form.slot === slot : current
+  // The shortcut applies the favorite, as a press does; in Edit mode a press opens the form instead.
+  const hint = state.editing ? attr('title', label) : tipAttrs(label, `${SHORTCUTS.favorite}${slot}`, state.mac)
   const remove = state.editing
     ? `<button type="button" class="remove" data-action="emptySlot" data-slot="${slot}" data-key="remove-${slot}" data-fallback="tile-${slot}" tabindex="-1"${attr('aria-label', `Empty favorite ${slot}`)}${attr('title', `Empty favorite ${slot}`)}${disabledIf(off)}><span>${ICONS.x}</span></button>`
     : ''
   return (
-    `<div class="cell"><button ${common} class="tile${ringed ? ' selected' : ''}"${attr('aria-label', label)}${attr('title', label)}${current ? ' aria-current="true"' : ''}${disabledIf(off)}>` +
+    `<div class="cell"><button ${common} class="tile${ringed ? ' selected' : ''}"${attr('aria-label', label)}${hint}${current ? ' aria-current="true"' : ''}${disabledIf(off)}>` +
     `<span class="swatch${ringed && !off ? ' ring' : ''}"${attr('data-swatch', favorite.hex)}><span class="slot"${attr('data-ink', readableOn(favorite.hex))}>${slot}</span></span>` +
     `<span class="caption">${escapeHtml(favorite.name)}</span></button>${remove}</div>`
   )
@@ -764,6 +837,11 @@ section { min-width: 0; }
 .dots { display: flex; gap: 7px; flex: none; }
 .dot { width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0; box-shadow: ${ACCENT}; flex: none; }
 .dot.ring { box-shadow: ${RING}, ${ACCENT}; }
+.tip { position: fixed; left: 0; top: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; width: max-content; max-width: calc(100% - ${2 * TIP_MARGIN}px); padding: 5px 8px; border: 1px solid var(--orca-border); border-radius: 6px; background: var(--orca-card); color: var(--orca-foreground); font-size: 12px; line-height: 16px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.25); pointer-events: none; }
+.tip[hidden] { display: none; }
+.tip-text { min-width: 0; overflow-wrap: anywhere; }
+.keys { display: inline-flex; gap: 2px; flex: none; }
+.keys kbd { min-width: 18px; height: 18px; padding: 0 4px; border: 1px solid var(--orca-border); border-radius: 4px; background: var(--orca-secondary); font: inherit; font-size: 11px; line-height: 16px; text-align: center; }
 @media (max-width: 279px) {
   .actions .random .icon { display: none; }
   .lib-row { flex-direction: column; align-items: flex-start; gap: 4px; }
