@@ -2537,7 +2537,7 @@ test('D55: a workspace that exists at the update gets no color, whatever the ord
     await turns(contextDelay + 60)
     await first.idle()
     const name = `delay ${contextDelay}`
-    assert.deepEqual(new Set(orca.known()), new Set(['ws-colored', 'ws-plain', 'ws-hidden', 'ws-active']), name)
+    assert.deepEqual(new Set(orca.known()), new Set(['ws-colored', 'ws-plain', 'ws-active']), name)
     assert.ok(orca.window().every((bar) => bar === 'plain'), name)
     orca.options.listed.push('ws-active', 'ws-hidden')
     await first.visit('ws-plain')
@@ -3052,4 +3052,128 @@ test('D55: while a later Orca gives no whole list, an unknown workspace shows th
   await visit('ws-old')
   assert.equal(orca.window().at(-1), 'plain', 'the window does not keep the color of ws-a')
   await finish(worker)
+})
+
+/** Profile A fills the known workspaces while `b1` of profile B has a color; then Orca shows profile B. */
+async function otherProfile(options: { slow?: boolean } = {}) {
+  const orca = orcaWith({
+    storage: { colors: { a1: '#44419a', b1: MAUVE } },
+    listed: ['a1', 'a2'],
+    active: workspace('a1'),
+    ...options
+  })
+  const { worker } = await orca.start()
+  await finish(worker)
+  assert.deepEqual(new Set(orca.known()), new Set(['a1', 'a2']), 'b1 has a color only, so it is not known')
+  orca.options.listed = ['b1', 'b2']
+  orca.options.active = null
+  return orca
+}
+
+test('D55: a colored workspace of another profile does not make its other workspaces look new', async () => {
+  type Started = Awaited<ReturnType<ReturnType<typeof orcaWith>['start']>>
+  const set = (worker: Worker) => worker.request('tint.set', { hex: '#ff6600' })
+  const clear = (worker: Worker) => worker.command('tint.clear')
+  const clearAll = (worker: Worker) => worker.command('tint.clearAll')
+  // A command on b1 before its event: Orca answers b1 as the active workspace already.
+  const early = (command: (worker: Worker) => Promise<unknown>) => async ({ worker, visit }: Started, orca: ReturnType<typeof orcaWith>) => {
+    orca.options.active = workspace('b1', 'b1')
+    await command(worker as Worker)
+    await visit('b1')
+  }
+  const late = (command: (worker: Worker) => Promise<unknown>) => async ({ worker, visit }: Started) => {
+    await visit('b1')
+    await command(worker as Worker)
+  }
+  const cases: [string, (started: Started, orca: ReturnType<typeof orcaWith>) => Promise<unknown>, string | undefined][] = [
+    ['b1 first', ({ visit }) => visit('b1'), MAUVE],
+    ['b2 first', async ({ visit }) => (await visit('b2'), visit('b1')), MAUVE],
+    ['tint.set before the event', early(set), '#ff6600'],
+    ['tint.set after the event', late(set), '#ff6600'],
+    ['tint.clear before the event', early(clear), undefined],
+    ['tint.clear after the event', late(clear), undefined],
+    ['tint.clearAll before the event', early(clearAll), undefined],
+    ['tint.clearAll after the event', late(clearAll), undefined]
+  ]
+  for (const [name, first, color] of cases) {
+    for (const slow of [false, true]) {
+      const orca = await otherProfile({ slow })
+      const started = await orca.start()
+      await first(started, orca)
+      await started.visit('b2')
+      assert.equal(orca.colors().b2, undefined, `${name}: b2 stays plain`)
+      assert.equal(orca.window().at(-1), 'plain', name)
+      await finish(started.worker)
+
+      const again = await orca.start()
+      await again.visit('b1')
+      await again.visit('b2')
+      assert.equal(orca.colors().b1, color, `${name}: b1 after a restart`)
+      assert.equal(orca.colors().b2, undefined, `${name}: b2 after a restart`)
+      orca.options.listed.push('b3')
+      await again.visit('b3')
+      assert.ok(orca.colors().b3, `${name}: a new workspace of that profile`)
+
+      const before = { ...orca.colors() }
+      orca.options.listed = ['a1', 'a2']
+      await again.visit('a1')
+      await again.visit('a2')
+      assert.deepEqual(orca.colors(), before, `${name}: back in the first profile`)
+      assert.deepEqual(problems(again.worker), [], name)
+      await finish(again.worker)
+    }
+  }
+})
+
+test('D55: with no whole list a colored workspace of another profile paints at once and stays unknown', async () => {
+  const lists: [string, () => Promise<unknown>][] = [
+    ['never comes', () => new Promise(() => undefined)],
+    ['fails', () => Promise.reject(new Error('no list'))],
+    ['is cut', () => Promise.resolve(listOf(['b1', 'b2'], { truncated: true }))]
+  ]
+  for (const [name, list] of lists) {
+    const orca = await otherProfile()
+    orca.options.list = list
+    const { worker, open, idle, visit } = await orca.start()
+    const from = orca.host.calls.length
+    const start = Date.now()
+    await open('b1')
+    assert.ok(Date.now() - start < 500, `${name}: the paint does not wait for the list`)
+    assert.deepEqual(orca.window(from), [MAUVE], name)
+    await worker.request('tint.set', { hex: '#ff6600' })
+    await idle()
+    assert.equal(orca.colors().b1, '#ff6600', name)
+    assert.deepEqual(new Set(orca.known()), new Set(['a1', 'a2']), name)
+    orca.options.list = null
+    await visit('b2')
+    assert.equal(orca.colors().b2, undefined, name)
+    assert.deepEqual(new Set(orca.known()), new Set(['a1', 'a2', 'b1', 'b2']), name)
+    await finish(worker)
+  }
+})
+
+test('D55: after Clear all in one profile, each workspace that had a color stays plain, also after a restart', async () => {
+  // a3 has a color and is archived at the fill; b1 is a workspace of another profile.
+  const orca = orcaWith({
+    storage: { colors: { a1: '#44419a', a3: SKY, b1: MAUVE } },
+    listed: ['a1', 'a2'],
+    active: workspace('a1')
+  })
+  const first = await orca.start()
+  await first.worker.command('tint.clearAll')
+  await first.visit('a2')
+  await first.visit('a1')
+  orca.options.listed = ['a1', 'a2', 'a3']
+  await first.visit('a3')
+  orca.options.listed = ['b1', 'b2']
+  await first.visit('b1')
+  assert.deepEqual(orca.colors(), {})
+  await finish(first.worker)
+  const again = await orca.start()
+  await again.visit('b1')
+  orca.options.listed = ['a1', 'a2', 'a3']
+  await again.visit('a1')
+  await again.visit('a3')
+  assert.deepEqual(orca.colors(), {})
+  await finish(again.worker)
 })

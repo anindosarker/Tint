@@ -270,6 +270,29 @@ async function listedWorkspaces(orca: OrcaWorkerApi): Promise<Listed | null> {
 }
 
 /**
+ * Whether `listed` is the list of an Orca profile that Tint has not seen (D55): it has other
+ * workspaces than `workspaceId` and Tint knows none of them. All profiles share the storage of a
+ * plugin, and each profile has its own workspaces. No known workspace at all means that Orca had none
+ * at the fill, so then it is not another profile.
+ */
+function isOtherProfile(known: ReadonlySet<string>, listed: Listed, workspaceId: string): boolean {
+  const others = [...listed.ids].filter((id) => id !== workspaceId)
+  return known.size > 0 && others.length > 0 && !others.some((id) => known.has(id))
+}
+
+/**
+ * Marks the workspaces `ids` as known before their colors go (D55). When the active one is not known
+ * yet and its profile is another one, the whole list becomes known too: `ids` alone would make that
+ * profile look like one that Tint has seen.
+ */
+async function markCleared(orca: OrcaWorkerApi, ids: readonly string[], activeId: string | null): Promise<void> {
+  const known = await readKnown(orca)
+  const listed = activeId && known?.size && !known.has(activeId) ? await listedWorkspaces(orca) : null
+  const profile = activeId && known && listed?.whole && isOtherProfile(known, listed, activeId) ? listed.ids : []
+  await markKnown(orca, [...profile, ...ids])
+}
+
+/**
  * The colors of the other workspaces, for a random pick (D44): `colors` without `activeId` and
  * without the workspaces that Orca does not list any more. When Orca gives no whole list in time,
  * every other saved color counts. `read`: the list, when the caller has it already.
@@ -814,8 +837,8 @@ function slotOf(input: unknown): number {
  * Saves `hex` for `workspaceId` (null removes it) into `colors`, read now when not given, with
  * `origin` (D31): the library color a Lighten or Darken came from; any other change has none.
  *
- * The workspace is known from then on (D55): after its color is saved, and before its color is
- * removed. So a stop between the two writes leaves a color that is there and never a second pick.
+ * A workspace is known before its color is removed (D55), so it never looks new after that. Saving a
+ * color marks nothing: a workspace with a color is not new, and `greet` marks it when it is opened.
  */
 async function writeColor(
   orca: OrcaWorkerApi,
@@ -828,18 +851,10 @@ async function writeColor(
   if (hex) {
     colors[workspaceId] = hex
   } else {
-    await markKnown(orca, [workspaceId])
+    await markCleared(orca, [workspaceId], workspaceId)
     delete colors[workspaceId]
   }
   await orca.storage.set(COLORS_KEY, colors)
-  if (hex) {
-    try {
-      await markKnown(orca, [workspaceId])
-    } catch (error) {
-      // The color is saved, so the workspace is not new; the next switch to it marks it.
-      orca.log(`Tint: could not save the known workspaces: ${errorText(error)}`)
-    }
-  }
   const origins = await readOrigins(orca)
   if (hex && origin) {
     origins[workspaceId] = { hex, origin }
@@ -943,8 +958,10 @@ export function start(orca: OrcaWorkerApi, fadeSteps: number): void {
 
   /**
    * Fills the known workspaces (D55) with every workspace there is now: the ones Orca lists, the ones
-   * with a saved color, the ones that were active until now and the ones known before. Without a whole
-   * list the key stays as it is, so no workspace gets a color until a later start or switch fills it.
+   * that were active until now and the ones known before. Not the other ones with a saved color: they
+   * are not new while they have it, and one of another Orca profile would make that profile look like
+   * one that Tint has seen. Without a whole list the key stays as it is, so no workspace gets a color
+   * until a later start or switch fills it.
    * The version comes last: a stop between the two writes only means one more fill.
    */
   const fillKnown = async (): Promise<void> => {
@@ -953,9 +970,8 @@ export function start(orca: OrcaWorkerApi, fadeSteps: number): void {
       return
     }
     const active = (await orca.host.call('workspace.readContext'))?.workspaceId
-    const colored = Object.keys(await readColors(orca))
     const before = (await readKnown(orca)) ?? []
-    const ids = new Set([...before, ...listed.ids, ...colored, ...opened.keys(), ...(active ? [active] : [])])
+    const ids = new Set([...before, ...listed.ids, ...opened.keys(), ...(active ? [active] : [])])
     await orca.storage.set(KNOWN_KEY, [...ids])
     await orca.storage.set(KNOWN_API_KEY, apiOf(orca))
   }
@@ -966,30 +982,35 @@ export function start(orca: OrcaWorkerApi, fadeSteps: number): void {
    * paired computer, so Tint cannot tell whether such a workspace is new, and gives none. False when
    * Orca gave no list that tells; the workspace then stays unknown.
    *
-   * All Orca profiles share the storage of a plugin, and each profile has its own workspaces. So when
-   * Tint knows none of the other listed workspaces, this is a profile it has not seen: the whole list
-   * becomes known, without a color. No known workspace at all means that Orca had none at the fill.
+   * In a profile that Tint has not seen (`isOtherProfile`) the whole list becomes known, without a
+   * color. A workspace that has a color is checked too, because marking only that one would hide that
+   * the profile is another one.
    */
   const greet = async (workspaceId: string): Promise<boolean> => {
+    const listed = await listedWorkspaces(orca)
+    if (!listed) {
+      return false
+    }
+    if (isOtherProfile((await readKnown(orca)) ?? new Set(), listed, workspaceId)) {
+      if (listed.whole) {
+        await markKnown(orca, [...listed.ids, workspaceId])
+      }
+      return listed.whole
+    }
     const colors = await readColors(orca)
-    if (colors[workspaceId] === undefined) {
-      const listed = await listedWorkspaces(orca)
-      if (listed?.ids.has(workspaceId)) {
-        const known = (await readKnown(orca)) ?? new Set<string>()
-        const others = [...listed.ids].filter((id) => id !== workspaceId)
-        if (known.size > 0 && others.length > 0 && !others.some((id) => known.has(id))) {
-          if (listed.whole) {
-            await markKnown(orca, [...listed.ids])
-          }
-          return listed.whole
-        }
-        const used = await usedColors(orca, colors, workspaceId, listed)
-        await writeColor(orca, workspaceId, randomColor(null, Math.random, used), colors)
-        return true
+    if (colors[workspaceId] === undefined && listed.ids.has(workspaceId)) {
+      const used = await usedColors(orca, colors, workspaceId, listed)
+      await writeColor(orca, workspaceId, randomColor(null, Math.random, used), colors)
+      try {
+        await markKnown(orca, [workspaceId])
+      } catch (error) {
+        // The color is saved, so the workspace is not new; the next switch to it marks it.
+        orca.log(`Tint: could not save the known workspaces: ${errorText(error)}`)
       }
-      if (!listed?.whole) {
-        return false
-      }
+      return true
+    }
+    if (!listed.whole) {
+      return false
     }
     await markKnown(orca, [workspaceId])
     return true
@@ -1200,7 +1221,7 @@ export function start(orca: OrcaWorkerApi, fadeSteps: number): void {
 
   const clearAll = async (active: Active | null): Promise<Result> => {
     // Known first, so a cleared workspace never looks new (D55).
-    await markKnown(orca, [...Object.keys(await readColors(orca)), ...(active ? [active.id] : [])])
+    await markCleared(orca, [...Object.keys(await readColors(orca)), ...(active ? [active.id] : [])], active?.id ?? null)
     await orca.storage.set(COLORS_KEY, {})
     await orca.storage.set(ORIGINS_KEY, {})
     return done('Tint: every workspace has no color now.')
