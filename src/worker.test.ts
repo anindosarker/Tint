@@ -110,9 +110,17 @@ function setup(options: {
   }
 }
 
-/** The worker module with `steps` themes per fade (D36); 1 turns the fade off. */
+/**
+ * The worker module on host API 1.10 with `steps` themes per fade (D36); 1 turns the fade off. The
+ * version is pinned, because the test host reports the one of the installed Orca (1.11 since Orca
+ * 1.4.328), where each paint publishes both modes; `onOrca` tests that.
+ */
 function fading(steps: number): typeof main {
-  return { ...main, default: (orca: Parameters<typeof main.default>[0]) => main.start(orca, steps) } as typeof main
+  return {
+    ...main,
+    default: (orca: Parameters<typeof main.default>[0]) =>
+      main.start(Object.create(orca, { api: { value: { major: 1, minor: 10 } } }) as typeof orca, steps)
+  } as typeof main
 }
 
 /** `module` with each `storage.get` of the worker answered after `delay()` milliseconds. */
@@ -2042,7 +2050,7 @@ test('task 28: with the panel open, 10 switches dark to light and back keep the 
   ]
   for (const { name, color, keys } of cases) {
     const { host, window, switchMode } = orcaWindow({ 'ws-a': color }, keys)
-    const worker = await mountWorker(main, { host })
+    const worker = await mountWorker(fading(main.FADE_STEPS), { host })
     await worker.emit('workspace.changed', { context: workspace('ws-a') })
     const panel = panelOf(worker, window)
     await panel.open()
@@ -2069,7 +2077,7 @@ test('task 28: a theme event, tint.setMode and Toggle light and dark never write
   const stepped = adjustLightness(BLUE?.applied ?? '#44419a', 0.1)
   const origins = { 'ws-a': { hex: stepped, origin: BLUE?.applied ?? '#44419a' } }
   const { host, window, switchMode } = orcaWindow({ 'ws-a': stepped, 'ws-b': '#242352' }, { origins })
-  const worker = await mountWorker(main, { host })
+  const worker = await mountWorker(fading(main.FADE_STEPS), { host })
   await worker.emit('workspace.changed', { context: workspace('ws-a') })
   const start = host.calls.length
   for (let step = 0; step < 10; step += 1) {
