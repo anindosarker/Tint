@@ -99,7 +99,7 @@ function setup(options: {
       const worker = await mountWorker(module, { host })
       // Settles the first delivery of the current context; the same context again applies nothing.
       await worker.emit('workspace.changed', { context: options.initial ?? null })
-      // Host API 1.11 (a wrapper module here) publishes both modes; 1.10 only the stored mode (D34).
+      // With `selectMode` (a wrapper module here) Tint publishes both modes, else only the stored mode (D34).
       assert.equal(host.callsOf('appearance.apply').length, options.module ? 2 : 1, 'the mount applies once per mode it publishes')
       // A command waits for the start work (first favorites, the D16 move); tint.copy changes nothing.
       await worker.command('tint.copy')
@@ -110,9 +110,19 @@ function setup(options: {
   }
 }
 
-/** The worker module with `steps` themes per fade (D36); 1 turns the fade off. */
-function fading(steps: number): typeof main {
-  return { ...main, default: (orca: Parameters<typeof main.default>[0]) => main.start(orca, steps) } as typeof main
+const API_1_10 = { major: 1, minor: 10 }
+
+/**
+ * The worker module on host API 1.10 (or `api()`) with `steps` themes per fade (D36); 1 turns the fade off. The
+ * version is pinned, because the test host reports the one of the installed Orca (1.11 since Orca
+ * 1.4.328), where Tint tries `selectMode` first, which no Orca release takes yet; `onOrca` tests that.
+ */
+function fading(steps: number, api: () => unknown = () => API_1_10): typeof main {
+  return {
+    ...main,
+    default: (orca: Parameters<typeof main.default>[0]) =>
+      main.start(Object.create(orca, { api: { value: api() } }) as typeof orca, steps)
+  } as typeof main
 }
 
 /** `module` with each `storage.get` of the worker answered after `delay()` milliseconds. */
@@ -137,8 +147,8 @@ function slowReads(module: typeof main, delay: () => number): typeof main {
 }
 
 /** The worker module with no fade and `list` as Orca's answer to `workspace.list`, past the mock host. */
-function listing(list: () => Promise<unknown>): typeof main {
-  const base = fading(1)
+function listing(list: () => Promise<unknown>, api?: () => unknown): typeof main {
+  const base = fading(1, api)
   return {
     ...base,
     default(orca: Parameters<typeof main.default>[0]) {
@@ -1336,8 +1346,8 @@ const basesOf = (calls: readonly { method: string; params: unknown }[]): string[
 
 /**
  * src/worker.ts on an Orca of host API `api` (undefined: no version to read). With `accepts`, Orca
- * takes `selectMode`: the wrapper records it and hands the mock host (API 1.10, which refuses the
- * key) the call without it.
+ * takes `selectMode`, as no release does yet (PR stablyai/orca#68880): the wrapper records it and
+ * hands the mock host, which refuses the key, the call without it.
  */
 function onOrca(api: { major: number; minor: number } | undefined, seen?: unknown[], fadeSteps = 1): typeof main {
   return {
@@ -2042,7 +2052,7 @@ test('task 28: with the panel open, 10 switches dark to light and back keep the 
   ]
   for (const { name, color, keys } of cases) {
     const { host, window, switchMode } = orcaWindow({ 'ws-a': color }, keys)
-    const worker = await mountWorker(main, { host })
+    const worker = await mountWorker(fading(main.FADE_STEPS), { host })
     await worker.emit('workspace.changed', { context: workspace('ws-a') })
     const panel = panelOf(worker, window)
     await panel.open()
@@ -2069,7 +2079,7 @@ test('task 28: a theme event, tint.setMode and Toggle light and dark never write
   const stepped = adjustLightness(BLUE?.applied ?? '#44419a', 0.1)
   const origins = { 'ws-a': { hex: stepped, origin: BLUE?.applied ?? '#44419a' } }
   const { host, window, switchMode } = orcaWindow({ 'ws-a': stepped, 'ws-b': '#242352' }, { origins })
-  const worker = await mountWorker(main, { host })
+  const worker = await mountWorker(fading(main.FADE_STEPS), { host })
   await worker.emit('workspace.changed', { context: workspace('ws-a') })
   const start = host.calls.length
   for (let step = 0; step < 10; step += 1) {
@@ -2343,4 +2353,827 @@ test('D36: host API 1.11, a switch fades the stored mode with selectMode false, 
   assert.equal(lastStatus(host).text, '● #ff6600', 'the status bar names ws-b')
   assert.deepEqual(problems(worker), [])
   await finish(worker)
+})
+
+/** `count` turns of the event loop. */
+const turns = async (count: number): Promise<void> => {
+  for (let i = 0; i < count; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+}
+
+const KNOWN = 'knownWorkspaces'
+const KNOWN_API = 'knownWorkspacesApi'
+const [MAUVE, SKY] = windowLibrary().map((color) => color.applied)
+
+/**
+ * An Orca with workspaces, for D55. `listed`, `active` and `list` can change during a test; `list`
+ * replaces the whole answer of `workspace.list`. `slow` gives each storage call one turn, so a paint
+ * and the work of the queue take their steps side by side. `refuse` makes a `storage.set` fail. `api`:
+ * the host API version from the next start on, 1.10 when it is left out; the known workspaces in
+ * `storage` come from a fill on 1.10.
+ */
+function orcaWith(options: {
+  storage: Record<string, unknown>
+  listed: string[]
+  active?: Context | null
+  list?: (() => Promise<unknown>) | null
+  slow?: boolean
+  contextDelay?: number
+  refuse?: (key: string) => boolean
+  api?: { major: number; minor: number } | null
+}) {
+  let revision = 1
+  const host = mockHost({
+    storage: { deepColors: true, calmColors: true, officialColors: true, favorites: DEFAULT_FAVORITES, [KNOWN_API]: API_1_10, ...options.storage } as never,
+    results: {
+      'workspace.readContext': async () => (await turns(options.contextDelay ?? 0), options.active ?? null),
+      'commands.run': () => ({ ran: true }),
+      'appearance.read': () => ({ revision: rev(revision) }),
+      'appearance.apply': () => {
+        revision += 1
+        return { revision: rev(revision), themeId: 'plugin:tint', mode: 'dark', delivery: 'published' }
+      }
+    }
+  })
+  let lists = 0
+  const base = listing(() => {
+    lists += 1
+    return options.list ? options.list() : Promise.resolve(listOf(options.listed))
+  }, () => (options.api === undefined ? API_1_10 : options.api))
+  const module = {
+    ...base,
+    default(orca: Parameters<typeof main.default>[0]) {
+      const storage = Object.create(orca.storage) as typeof orca.storage
+      const get = orca.storage.get.bind(orca.storage)
+      const set = orca.storage.set.bind(orca.storage)
+      const step = (): Promise<void> => turns(options.slow ? 1 : 0)
+      Object.defineProperty(storage, 'get', { value: async (key: string) => (await step(), get(key)) })
+      Object.defineProperty(storage, 'set', {
+        value: async (key: string, value: never) => {
+          await step()
+          if (options.refuse?.(key)) {
+            throw new Error(`no write of ${key}`)
+          }
+          return set(key, value)
+        }
+      })
+      // The mock host refuses `selectMode`, which Tint sends from host API 1.11.
+      const host = Object.create(orca.host) as typeof orca.host
+      const call = orca.host.call.bind(orca.host) as (method: string, params?: unknown) => Promise<unknown>
+      Object.defineProperty(host, 'call', {
+        value: (method: string, params?: unknown) => {
+          const { selectMode: _, ...rest } = (params ?? {}) as { selectMode?: boolean }
+          return call(method, method === 'appearance.apply' ? rest : params)
+        }
+      })
+      return base.default(Object.create(orca, { storage: { value: storage }, host: { value: host } }) as typeof orca)
+    }
+  } as typeof main
+  const stored = () => host.data().storage as Record<string, unknown>
+  return {
+    host,
+    options,
+    lists: () => lists,
+    colors: () => (stored().colors ?? {}) as Record<string, string>,
+    known: () => stored()[KNOWN] as string[] | undefined,
+    /** The tab bar of each theme Orca took since call `from`: the workspace color, or `plain`. */
+    window: (from = 0) =>
+      darkApplies(host.calls.slice(from)).map((params) => (params.app === BASE_APP ? 'plain' : tokensOf(params)['--tab-bar'])),
+    /** Starts the worker, again after a stop, and waits until its queue is empty. */
+    async start() {
+      const worker = await mountWorker(module, { host })
+      const idle = async (): Promise<void> => void (await worker.command('tint.copy'))
+      // Orca hands the subscriber the active workspace a moment after the start.
+      await turns(2)
+      await idle()
+      return {
+        worker,
+        idle,
+        /** The event of a switch to `id`; Orca answers it as the active workspace from now on. */
+        open(id: string): Promise<void> {
+          options.active = workspace(id, id)
+          return worker.emit('workspace.changed', { context: options.active })
+        },
+        /** The switch, and all the work it starts. */
+        async visit(id: string): Promise<void> {
+          options.active = workspace(id, id)
+          await worker.emit('workspace.changed', { context: options.active })
+          await idle()
+        },
+        lastPost: () => changes(worker.posts as readonly Post[]).at(-1) as TintState
+      }
+    }
+  }
+}
+
+/** The answer of `workspace.list` with `ids`. */
+const listOf = (ids: readonly string[], more: Record<string, unknown> = {}) => ({
+  workspaces: ids.map((id) => ({ id, kind: 'worktree', name: id, path: `/repos/${id}`, branch: 'main', hostId: null })),
+  truncated: false,
+  ...more
+})
+
+/** The keys the worker wrote among `calls`, in order. */
+const writes = (calls: readonly { method: string; params: unknown }[]): string[] =>
+  only<{ key: string }>(calls, 'storage.set').map(({ key }) => key)
+
+const near = (hex: string, others: readonly string[]): boolean => others.some((other) => oklabDistance(hex, other) < 0.06)
+
+test('D55: a new worktree and a new folder get a color at the first switch, saved before the one paint, away from the used colors', async () => {
+  for (const id of ['identity:wt2:local:new', 'folder:new', 'repo::/new/path']) {
+    for (let round = 0; round < 8; round += 1) {
+      const orca = orcaWith({
+        storage: { colors: { 'ws-a': '#44419a', 'ws-b': MAUVE }, [KNOWN]: ['ws-a', 'ws-b'] },
+        listed: ['ws-a', 'ws-b', id],
+        active: workspace('ws-a'),
+        slow: round % 2 === 1
+      })
+      if (round % 4 >= 2) {
+        // A list that takes a while: the window and the panel wait for the color.
+        orca.options.list = () => new Promise((resolve) => setTimeout(() => resolve(listOf(orca.options.listed)), 40))
+      }
+      const { worker, visit, lastPost } = await orca.start()
+      const from = orca.host.calls.length
+      // The first round takes the library color that comes after the used Mauve, as tint.random does.
+      await (round === 0 ? withRandom([0.2, 0], () => visit(id)) : visit(id))
+      const color = orca.colors()[id]
+      assert.ok(color, `${id} has a color`)
+      if (round === 0) {
+        assert.equal(color, SKY)
+      }
+      assert.ok(!near(color, ['#44419a', MAUVE]), `${color} is away from the used colors`)
+      assert.deepEqual(orca.window(from), [tokensOf(appearanceOf(color, 'dark') as unknown as ApplyParams)['--tab-bar']], 'one paint, not plain')
+      const calls = orca.host.calls.slice(from)
+      assert.deepEqual(writes(calls), ['colors', KNOWN], 'the color is saved before the workspace is known')
+      const order = calls.map((call) => call.method)
+      assert.ok(order.lastIndexOf('storage.set') < order.indexOf('appearance.apply'), 'saved before the paint')
+      assert.equal(orca.colors()['ws-a'], '#44419a')
+      assert.equal(lastPost().workspaceId, id)
+      assert.equal(lastPost().color, color)
+      assert.equal(changes(worker.posts as readonly Post[]).filter((post) => (post as TintState).workspaceId === id).length, 1)
+      assert.equal(lastStatus(orca.host).tone, 'accent')
+      // The next visits change nothing.
+      await visit('ws-a')
+      await visit(id)
+      assert.equal(orca.colors()[id], color)
+      assert.deepEqual(problems(worker), [])
+      await finish(worker)
+    }
+  }
+})
+
+test('D55: a workspace that exists at the update gets no color, whatever the order of the replay and the start-up work', async () => {
+  for (let contextDelay = 0; contextDelay <= 40; contextDelay += 2) {
+    // Storage of Tint 1.4.0. Orca's list lacks the active workspace at first, the worst case.
+    const orca = orcaWith({
+      storage: { colors: { 'ws-colored': '#44419a', 'ws-hidden': '#0b6e6e' } },
+      listed: ['ws-colored', 'ws-plain'],
+      active: workspace('ws-active'),
+      slow: true,
+      contextDelay
+    })
+    const first = await orca.start()
+    await turns(contextDelay + 60)
+    await first.idle()
+    const name = `delay ${contextDelay}`
+    assert.deepEqual(new Set(orca.known()), new Set(['ws-colored', 'ws-plain', 'ws-active']), name)
+    assert.ok(orca.window().every((bar) => bar === 'plain'), name)
+    orca.options.listed.push('ws-active', 'ws-hidden')
+    await first.visit('ws-plain')
+    await first.visit('ws-active')
+    await first.visit('ws-colored')
+    await finish(first.worker)
+    const again = await orca.start()
+    await again.visit('ws-active')
+    await again.visit('ws-plain')
+    assert.deepEqual(orca.colors(), { 'ws-colored': '#44419a', 'ws-hidden': '#0b6e6e' }, name)
+    // The feature is on: a workspace made later gets a color.
+    orca.options.listed.push('ws-new')
+    await again.visit('ws-new')
+    assert.ok(orca.colors()['ws-new'], name)
+    await finish(again.worker)
+  }
+})
+
+test('D55: with no workspace at the first start, the key is filled and the first workspace gets a color', async () => {
+  const orca = orcaWith({ storage: {}, listed: [] })
+  const { worker, visit } = await orca.start()
+  assert.deepEqual(orca.known(), [])
+  orca.options.listed.push('ws-new')
+  await visit('ws-new')
+  assert.ok(orca.colors()['ws-new'])
+  await finish(worker)
+})
+
+test('D55: a cleared workspace stays plain after a switch away and back and after a restart', async () => {
+  for (const clear of ['tint.clear', 'tint.clearAll', 'request']) {
+    for (const own of [true, false]) {
+      // `own`: a color of an existing workspace; else the color Tint gave a new one.
+      const orca = orcaWith({
+        storage: { colors: own ? { 'ws-a': '#44419a' } : {}, [KNOWN]: own ? ['ws-a', 'ws-b'] : ['ws-b'] },
+        listed: ['ws-a', 'ws-b'],
+        active: workspace('ws-b')
+      })
+      const first = await orca.start()
+      await first.visit('ws-a')
+      assert.ok(orca.colors()['ws-a'])
+      await (clear === 'request' ? first.worker.request('tint.clear') : first.worker.command(clear))
+      await first.visit('ws-b')
+      await first.visit('ws-a')
+      await finish(first.worker)
+      const again = await orca.start()
+      await again.visit('ws-b')
+      await again.visit('ws-a')
+      assert.deepEqual(orca.colors(), {}, `${clear}, own ${own}`)
+      assert.equal(orca.window().at(-1), 'plain')
+      await finish(again.worker)
+    }
+  }
+})
+
+test('D55: tint.clearAll keeps a colored workspace known that a crash left unknown', async () => {
+  const orca = orcaWith({
+    storage: { colors: { 'ws-a': '#44419a', 'ws-c': MAUVE }, [KNOWN]: ['ws-a'] },
+    listed: ['ws-a', 'ws-c'],
+    active: workspace('ws-a')
+  })
+  const { worker, visit } = await orca.start()
+  await worker.command('tint.clearAll')
+  await visit('ws-c')
+  assert.deepEqual(orca.colors(), {})
+  await finish(worker)
+})
+
+test('D55: a list that fails, is cut, skips a host or never comes gives no color; the next good answer fills the key', async () => {
+  const some = ['ws-a']
+  const bad: [string, () => Promise<unknown>][] = [
+    ['fails', () => Promise.reject(new Error('no list'))],
+    ['is cut', () => Promise.resolve(listOf(some, { truncated: true }))],
+    ['skips a WSL host', () => Promise.resolve(listOf(some, { skippedHosts: [{ hostId: 'runtime:wsl', reason: 'offline' }] }))],
+    ['never comes', () => new Promise(() => undefined)]
+  ]
+  for (const [name, list] of bad) {
+    const orca = orcaWith({
+      storage: { colors: { 'ws-c': MAUVE } },
+      listed: ['ws-a', 'ws-b', 'ws-c'],
+      active: workspace('ws-a'),
+      list
+    })
+    const first = await orca.start()
+    const from = orca.host.calls.length
+    const start = Date.now()
+    await first.open('ws-b')
+    await first.open('ws-c')
+    assert.ok(Date.now() - start < 500, `${name}: the paints do not wait for the list`)
+    assert.deepEqual(orca.window(from), [MAUVE], `${name}: ws-b is plain as ws-a was, then ws-c`)
+    await first.idle()
+    await first.visit('ws-b')
+    await finish(first.worker)
+    const again = await orca.start()
+    assert.equal(orca.known(), undefined, name)
+    assert.deepEqual(orca.colors(), { 'ws-c': MAUVE }, name)
+    orca.options.list = null
+    await again.visit('ws-a')
+    assert.deepEqual(new Set(orca.known()), new Set(['ws-a', 'ws-b', 'ws-c']), name)
+    await again.visit('ws-b')
+    assert.deepEqual(orca.colors(), { 'ws-c': MAUVE }, name)
+    orca.options.listed.push('ws-new')
+    await again.visit('ws-new')
+    assert.ok(orca.colors()['ws-new'], name)
+    assert.deepEqual(problems(again.worker), [], name)
+    await finish(again.worker)
+  }
+})
+
+test('D55: a new workspace whose list does not come shows the plain theme, and gets its color at the next switch', async () => {
+  for (const list of [() => Promise.reject(new Error('no list')), () => new Promise(() => undefined)]) {
+    const orca = orcaWith({
+      storage: { colors: { 'ws-a': '#44419a' }, [KNOWN]: ['ws-a'] },
+      listed: ['ws-a', 'ws-new'],
+      active: workspace('ws-a'),
+      list
+    })
+    const { worker, visit } = await orca.start()
+    await visit('ws-new')
+    assert.equal(orca.window().at(-1), 'plain', 'the window does not keep the color of ws-a')
+    assert.deepEqual(orca.known(), ['ws-a'])
+    orca.options.list = null
+    await visit('ws-a')
+    await visit('ws-new')
+    assert.equal(orca.window().at(-1), orca.colors()['ws-new'])
+    await finish(worker)
+  }
+})
+
+test('D55: a workspace that a whole list does not have gets no color, now or later, as one on another paired computer', async () => {
+  const orca = orcaWith({
+    storage: { colors: { 'ws-a': '#44419a' }, [KNOWN]: ['ws-a'] },
+    listed: ['ws-a'],
+    active: workspace('ws-a')
+  })
+  const { worker, visit } = await orca.start()
+  await visit('repo::/on/the/server')
+  assert.equal(orca.window().at(-1), 'plain')
+  const lists = orca.lists()
+  await visit('ws-a')
+  await visit('repo::/on/the/server')
+  assert.equal(orca.lists(), lists, 'the list is read once')
+  orca.options.listed.push('repo::/on/the/server')
+  await visit('ws-a')
+  await visit('repo::/on/the/server')
+  assert.deepEqual(orca.colors(), { 'ws-a': '#44419a' })
+  await finish(worker)
+})
+
+test('D55: a new workspace in a list that skips a host gets its color', async () => {
+  const orca = orcaWith({ storage: { [KNOWN]: ['ws-a'] }, listed: [], active: workspace('ws-a') })
+  orca.options.list = () =>
+    Promise.resolve(listOf(['ws-a', 'ws-new'], { skippedHosts: [{ hostId: 'runtime:wsl', reason: 'offline' }] }))
+  const { worker, visit } = await orca.start()
+  await visit('ws-new')
+  assert.ok(orca.colors()['ws-new'])
+  // One that is missing may be on the skipped host: no color, and not known yet.
+  await visit('ws-other')
+  assert.equal(orca.colors()['ws-other'], undefined)
+  assert.ok(!orca.known()?.includes('ws-other'))
+  await finish(worker)
+})
+
+test('D55: two quick switches give each new workspace one color, saved once; a quick switch away keeps the active one on screen', async () => {
+  for (const slow of [false, true]) {
+    for (const last of ['ws-n2', 'ws-a']) {
+      for (let gap = 0; gap <= 12; gap += 3) {
+        const orca = orcaWith({
+          storage: { colors: { 'ws-a': '#44419a' }, [KNOWN]: ['ws-a'] },
+          listed: ['ws-a', 'ws-n1', 'ws-n2'],
+          active: workspace('ws-a'),
+          slow
+        })
+        const { worker, open, idle, lastPost } = await orca.start()
+        const from = orca.host.calls.length
+        const events = [open('ws-n1')]
+        await turns(gap)
+        // The same workspace twice: Orca sends an event for each new terminal too.
+        events.push(open('ws-n1'), open(last))
+        await Promise.all(events)
+        await idle()
+        const name = `${last}, slow ${slow}, gap ${gap}`
+        const added = last === 'ws-a' ? ['ws-n1'] : ['ws-n1', 'ws-n2']
+        assert.deepEqual(Object.keys(orca.colors()).sort(), ['ws-a', ...added].sort(), name)
+        assert.equal(writes(orca.host.calls.slice(from)).filter((key) => key === 'colors').length, added.length, name)
+        assert.ok(!orca.window(from).includes('plain'), name)
+        const active = orca.colors()[last]
+        assert.equal(orca.window().at(-1), active, `${name}: the window`)
+        assert.equal(lastPost().workspaceId, last, `${name}: the panel`)
+        assert.equal(lastPost().color, active, `${name}: the panel`)
+        await finish(worker)
+      }
+    }
+  }
+})
+
+test('D55: a failed write of the color leaves the workspace unknown, and the next switch tries again', async () => {
+  const failing = new Set(['colors'])
+  const orca = orcaWith({
+    storage: { colors: { 'ws-a': '#44419a' }, [KNOWN]: ['ws-a'] },
+    listed: ['ws-a', 'ws-new'],
+    active: workspace('ws-a'),
+    refuse: (key) => failing.has(key)
+  })
+  const { worker, visit } = await orca.start()
+  await visit('ws-new')
+  assert.deepEqual(orca.known(), ['ws-a'])
+  assert.deepEqual(orca.colors(), { 'ws-a': '#44419a' })
+  assert.equal(orca.window().at(-1), 'plain')
+  assert.equal(problems(worker).length, 1)
+  failing.clear()
+  await visit('ws-a')
+  await visit('ws-new')
+  assert.equal(orca.window().at(-1), orca.colors()['ws-new'])
+  assert.ok(orca.known()?.includes('ws-new'))
+  await finish(worker)
+})
+
+test('D55: a stop between the two writes keeps the color, picks no second one, and a clear after it stays a clear', async () => {
+  const failing = new Set([KNOWN])
+  const orca = orcaWith({
+    storage: { colors: {}, [KNOWN]: ['ws-a'] },
+    listed: ['ws-a', 'ws-new'],
+    active: workspace('ws-a'),
+    refuse: (key) => failing.has(key)
+  })
+  const first = await orca.start()
+  await first.visit('ws-new')
+  const color = orca.colors()['ws-new']
+  assert.ok(color)
+  assert.deepEqual(orca.known(), ['ws-a'])
+  assert.equal(orca.window().at(-1), color)
+  await finish(first.worker)
+  failing.clear()
+  const again = await orca.start()
+  await again.worker.command('tint.clear')
+  await again.visit('ws-a')
+  await again.visit('ws-new')
+  assert.deepEqual(orca.colors(), {})
+  await finish(again.worker)
+
+  // The same stop with no clear: the next start keeps the color and marks the workspace.
+  const kept = orcaWith({ storage: { colors: { 'ws-new': SKY }, [KNOWN]: ['ws-a'] }, listed: ['ws-a', 'ws-new'], active: workspace('ws-new') })
+  const { worker, visit } = await kept.start()
+  await visit('ws-new')
+  assert.deepEqual(kept.colors(), { 'ws-new': SKY })
+  assert.deepEqual(kept.known(), ['ws-a', 'ws-new'])
+  await finish(worker)
+})
+
+test('D55: a worker that stops before the color is saved gives it after the restart, once', async () => {
+  const orca = orcaWith({
+    storage: { colors: {}, [KNOWN]: ['ws-a'] },
+    listed: ['ws-a', 'ws-new'],
+    active: workspace('ws-a'),
+    list: () => new Promise(() => undefined)
+  })
+  const first = await orca.start()
+  void first.open('ws-new')
+  await turns(3)
+  await first.worker.deactivate()
+  orca.options.list = null
+  const from = orca.host.calls.length
+  const again = await orca.start()
+  await again.visit('ws-new')
+  const color = orca.colors()['ws-new']
+  assert.ok(color)
+  assert.equal(writes(orca.host.calls.slice(from)).filter((key) => key === 'colors').length, 1)
+  // The late answer of the stopped worker's list limit changes nothing.
+  await new Promise((resolve) => setTimeout(resolve, 1100))
+  assert.equal(orca.colors()['ws-new'], color)
+  await finish(again.worker)
+})
+
+test('D55: a command on a new workspace right after the switch, or before its event, wins over the pick', async () => {
+  const run: [string, (worker: Worker) => Promise<unknown>, (color: string | undefined) => boolean][] = [
+    ['tint.set', (worker) => worker.request('tint.set', { hex: '#ff6600' }), (color) => color === '#ff6600'],
+    ['tint.random', (worker) => worker.command('tint.random'), (color) => color !== undefined],
+    ['tint.clear', (worker) => worker.command('tint.clear'), (color) => color === undefined],
+    ['tint.clearAll', (worker) => worker.command('tint.clearAll'), (color) => color === undefined]
+  ]
+  for (const [name, command, right] of run) {
+    for (const early of [false, true]) {
+      for (let gap = 0; gap <= 12; gap += 3) {
+        const orca = orcaWith({
+          storage: { colors: {}, [KNOWN]: ['ws-a'] },
+          listed: ['ws-a', 'ws-new'],
+          active: workspace('ws-a'),
+          slow: true
+        })
+        const { worker, open, visit, idle } = await orca.start()
+        orca.options.active = workspace('ws-new', 'ws-new')
+        const work = early ? [command(worker as Worker)] : [open('ws-new')]
+        await turns(gap)
+        work.push(early ? open('ws-new') : command(worker as Worker))
+        await Promise.all(work)
+        await idle()
+        const color = orca.colors()['ws-new']
+        const label = `${name}, early ${early}, gap ${gap}: ${color}`
+        assert.ok(right(color), label)
+        assert.equal(orca.window().at(-1), color ? tokensOf(appearanceOf(color, 'dark') as unknown as ApplyParams)['--tab-bar'] : 'plain', label)
+        await visit('ws-a')
+        await visit('ws-new')
+        assert.equal(orca.colors()['ws-new'], color, label)
+        await finish(worker)
+      }
+    }
+  }
+})
+
+test('D55: a known workspace paints at once while the queue waits for a list that never comes', async () => {
+  const orca = orcaWith({
+    storage: { colors: { 'ws-a': '#44419a', 'ws-b': MAUVE }, [KNOWN]: ['ws-a', 'ws-b', 'ws-c'] },
+    listed: [],
+    active: workspace('ws-a'),
+    list: () => new Promise(() => undefined)
+  })
+  const { worker, open, idle } = await orca.start()
+  const from = orca.host.calls.length
+  const start = Date.now()
+  const random = worker.command('tint.random')
+  await turns(2)
+  await open('ws-b')
+  await open('ws-c')
+  assert.deepEqual(orca.window(from), [MAUVE, 'plain'])
+  assert.ok(Date.now() - start < 500, 'no wait for the queue or the list')
+  assert.equal(orca.lists(), 1, 'a known workspace asks for no list')
+  await random
+  await idle()
+  await finish(worker)
+})
+
+test('D55: a broken value of the known workspaces gives no workspace a color and is filled again', async () => {
+  for (const broken of ['ws-a', 5, true, { 'ws-a': true }, ['ws-a', 5], [null], [['ws-a']]]) {
+    const orca = orcaWith({ storage: { colors: {}, [KNOWN]: broken }, listed: ['ws-a', 'ws-b'], active: workspace('ws-a') })
+    const { worker, visit } = await orca.start()
+    await visit('ws-b')
+    await visit('ws-a')
+    assert.deepEqual(orca.colors(), {}, JSON.stringify(broken))
+    assert.deepEqual(new Set(orca.known()), new Set(['ws-a', 'ws-b']), JSON.stringify(broken))
+    await finish(worker)
+  }
+})
+
+test('D55: Toggle light and dark still selects the mode when a switch to a new workspace holds its paint', async () => {
+  const seen: unknown[] = []
+  const { host, mount } = setup({
+    module: onOrca({ major: 1, minor: 11 }, seen),
+    keys: { [KNOWN]: ['ws-a'], [KNOWN_API]: { major: 1, minor: 11 } },
+    colors: { 'ws-a': '#44419a' },
+    initial: workspace('ws-a'),
+    list: () => listOf(['ws-a', 'ws-new']) as { workspaces: ListedWorkspace[]; truncated: boolean }
+  })
+  const { worker } = await mount()
+  seen.length = 0
+  const toggle = worker.command('tint.toggleMode')
+  await Promise.all([toggle, worker.emit('workspace.changed', { context: workspace('ws-new') })])
+  await worker.command('tint.copy')
+  assert.ok((host.data().storage.colors as Record<string, string>)['ws-new'])
+  assert.equal(host.data().storage.mode, 'light')
+  assert.equal(seen.at(-1), undefined, 'the last apply selects the mode')
+  assert.ok(seen.length > 0)
+  await finish(worker)
+})
+
+test('D55: the workspaces of another Orca profile get no color, and a really new one there gets one', async () => {
+  const orca = orcaWith({ storage: { [KNOWN]: ['a1', 'a2'] }, listed: ['b1', 'b2', 'b3'] })
+  const { worker, visit } = await orca.start()
+  await visit('b1')
+  await visit('b2')
+  assert.deepEqual(orca.colors(), {})
+  assert.ok(orca.window().every((bar) => bar === 'plain'), 'the window stays plain')
+  assert.deepEqual(new Set(orca.known()), new Set(['a1', 'a2', 'b1', 'b2', 'b3']))
+  orca.options.listed.push('b4')
+  await visit('b4')
+  assert.ok(orca.colors().b4, 'a new workspace of that profile')
+  // Back in the first profile: nothing changes there, and a new workspace gets a color.
+  orca.options.listed = ['a1', 'a2', 'a3']
+  await visit('a1')
+  await visit('a3')
+  assert.deepEqual(Object.keys(orca.colors()), ['b4', 'a3'])
+  assert.deepEqual(problems(worker), [])
+  await finish(worker)
+})
+
+test('D55: another profile whose list is cut gets no color, and its workspaces stay unknown until a whole list', async () => {
+  const orca = orcaWith({ storage: { [KNOWN]: ['a1'] }, listed: ['b1', 'b2'] })
+  orca.options.list = () => Promise.resolve(listOf(['b1', 'b2'], { truncated: true }))
+  const { worker, visit } = await orca.start()
+  await visit('b1')
+  assert.deepEqual(orca.known(), ['a1'])
+  orca.options.list = null
+  await visit('b2')
+  await visit('b1')
+  assert.deepEqual(orca.colors(), {})
+  assert.deepEqual(new Set(orca.known()), new Set(['a1', 'b1', 'b2']))
+  await finish(worker)
+})
+
+test('D55: when Orca had no workspace at the fill, the first ones get a color, also two made at once', async () => {
+  const orca = orcaWith({ storage: { [KNOWN]: [] }, listed: ['ws-one', 'ws-two'] })
+  const { worker, visit } = await orca.start()
+  await visit('ws-one')
+  await visit('ws-two')
+  assert.deepEqual(Object.keys(orca.colors()), ['ws-one', 'ws-two'])
+  await finish(worker)
+})
+
+test('D55: an Orca with a higher host API version fills the known workspaces again before it gives a color', async () => {
+  const later = [
+    { major: 1, minor: 11 },
+    { major: 2, minor: 0 }
+  ]
+  for (const api of later) {
+    const name = `${api.major}.${api.minor}`
+    const orca = orcaWith({ storage: {}, listed: ['a', 'cleared'], active: workspace('a') })
+    const first = await orca.start()
+    await first.visit('cleared')
+    await first.worker.command('tint.random')
+    await first.worker.command('tint.clear')
+    await finish(first.worker)
+    assert.deepEqual(orca.host.data().storage[KNOWN_API], API_1_10, name)
+
+    // The later Orca gives no whole list at first: no color, and a clear still counts.
+    Object.assign(orca.options, { api, active: workspace('a'), listed: ['a', 'old', 'old-2'] })
+    orca.options.list = () => Promise.resolve(listOf(['a', 'old', 'old-2'], { truncated: true }))
+    const second = await orca.start()
+    await second.visit('old')
+    assert.deepEqual(orca.colors(), {}, name)
+    assert.ok(!orca.known()?.includes('old'), name)
+    await second.worker.command('tint.random')
+    await second.worker.command('tint.clear')
+    assert.ok(orca.known()?.includes('old'), `${name}: the clear is kept`)
+    await finish(second.worker)
+
+    orca.options.list = null
+    orca.options.active = workspace('a')
+    const third = await orca.start()
+    await third.visit('old')
+    await third.visit('old-2')
+    assert.deepEqual(orca.colors(), {}, name)
+    assert.ok(orca.known()?.includes('cleared'), `${name}: the ids known before stay known`)
+    assert.deepEqual(orca.host.data().storage[KNOWN_API], api, name)
+    orca.options.listed.push('cleared', 'new')
+    await third.visit('new')
+    await third.visit('cleared')
+    assert.deepEqual(Object.keys(orca.colors()), ['new'], name)
+    await finish(third.worker)
+  }
+})
+
+test('D55: a fill without a host API version counts as older than any version; an Orca without one fills nothing again', async () => {
+  // [saved, now, whether the key is filled again]
+  const cases: [unknown, { major: number; minor: number } | null, boolean][] = [
+    [null, API_1_10, true],
+    ['1.10', API_1_10, true],
+    [{ major: 1, minor: 11 }, API_1_10, false],
+    [API_1_10, null, false],
+    [null, null, false]
+  ]
+  for (const [saved, api, again] of cases) {
+    const name = JSON.stringify([saved, api])
+    const orca = orcaWith({ storage: { [KNOWN]: ['a'], [KNOWN_API]: saved }, listed: ['a', 'b'], active: workspace('a'), api })
+    const { worker, visit } = await orca.start()
+    await visit('b')
+    assert.equal(orca.colors().b === undefined, again, name)
+    orca.options.listed.push('c')
+    await visit('c')
+    assert.ok(orca.colors().c, name)
+    await finish(worker)
+  }
+})
+
+test('D55: two events of one new workspace, the first list too late: the window shows the color only', async () => {
+  const orca = orcaWith({
+    storage: { colors: { 'ws-a': '#44419a' }, [KNOWN]: ['ws-a'] },
+    listed: ['ws-a', 'ws-new'],
+    active: workspace('ws-a')
+  })
+  const { worker, open, idle } = await orca.start()
+  const from = orca.host.calls.length
+  orca.options.list = () => new Promise(() => undefined)
+  const first = open('ws-new')
+  while (orca.lists() === 0) {
+    await turns(1)
+  }
+  orca.options.list = null
+  await Promise.all([first, open('ws-new')])
+  await idle()
+  const color = orca.colors()['ws-new']
+  assert.ok(color)
+  assert.deepEqual(orca.window(from), [tokensOf(appearanceOf(color, 'dark') as unknown as ApplyParams)['--tab-bar']])
+  await finish(worker)
+})
+
+test('D55: the only workspace of the list gets a color, although Tint knows none of the others', async () => {
+  const orca = orcaWith({ storage: { [KNOWN]: ['ws-deleted'] }, listed: ['ws-only'] })
+  const { worker, visit } = await orca.start()
+  await visit('ws-only')
+  assert.ok(orca.colors()['ws-only'])
+  await finish(worker)
+})
+
+test('D55: while a later Orca gives no whole list, an unknown workspace shows the plain theme at once', async () => {
+  const orca = orcaWith({
+    storage: { colors: { 'ws-a': '#44419a' }, [KNOWN]: ['ws-a'] },
+    listed: [],
+    active: workspace('ws-a'),
+    list: () => Promise.resolve(listOf(['ws-a', 'ws-old'], { truncated: true })),
+    api: { major: 1, minor: 11 }
+  })
+  const { worker, visit } = await orca.start()
+  await visit('ws-old')
+  assert.equal(orca.window().at(-1), 'plain', 'the window does not keep the color of ws-a')
+  await finish(worker)
+})
+
+/** Profile A fills the known workspaces while `b1` of profile B has a color; then Orca shows profile B. */
+async function otherProfile(options: { slow?: boolean } = {}) {
+  const orca = orcaWith({
+    storage: { colors: { a1: '#44419a', b1: MAUVE } },
+    listed: ['a1', 'a2'],
+    active: workspace('a1'),
+    ...options
+  })
+  const { worker } = await orca.start()
+  await finish(worker)
+  assert.deepEqual(new Set(orca.known()), new Set(['a1', 'a2']), 'b1 has a color only, so it is not known')
+  orca.options.listed = ['b1', 'b2']
+  orca.options.active = null
+  return orca
+}
+
+test('D55: a colored workspace of another profile does not make its other workspaces look new', async () => {
+  type Started = Awaited<ReturnType<ReturnType<typeof orcaWith>['start']>>
+  const set = (worker: Worker) => worker.request('tint.set', { hex: '#ff6600' })
+  const clear = (worker: Worker) => worker.command('tint.clear')
+  const clearAll = (worker: Worker) => worker.command('tint.clearAll')
+  // A command on b1 before its event: Orca answers b1 as the active workspace already.
+  const early = (command: (worker: Worker) => Promise<unknown>) => async ({ worker, visit }: Started, orca: ReturnType<typeof orcaWith>) => {
+    orca.options.active = workspace('b1', 'b1')
+    await command(worker as Worker)
+    await visit('b1')
+  }
+  const late = (command: (worker: Worker) => Promise<unknown>) => async ({ worker, visit }: Started) => {
+    await visit('b1')
+    await command(worker as Worker)
+  }
+  const cases: [string, (started: Started, orca: ReturnType<typeof orcaWith>) => Promise<unknown>, string | undefined][] = [
+    ['b1 first', ({ visit }) => visit('b1'), MAUVE],
+    ['b2 first', async ({ visit }) => (await visit('b2'), visit('b1')), MAUVE],
+    ['tint.set before the event', early(set), '#ff6600'],
+    ['tint.set after the event', late(set), '#ff6600'],
+    ['tint.clear before the event', early(clear), undefined],
+    ['tint.clear after the event', late(clear), undefined],
+    ['tint.clearAll before the event', early(clearAll), undefined],
+    ['tint.clearAll after the event', late(clearAll), undefined]
+  ]
+  for (const [name, first, color] of cases) {
+    for (const slow of [false, true]) {
+      const orca = await otherProfile({ slow })
+      const started = await orca.start()
+      await first(started, orca)
+      await started.visit('b2')
+      assert.equal(orca.colors().b2, undefined, `${name}: b2 stays plain`)
+      assert.equal(orca.window().at(-1), 'plain', name)
+      await finish(started.worker)
+
+      const again = await orca.start()
+      await again.visit('b1')
+      await again.visit('b2')
+      assert.equal(orca.colors().b1, color, `${name}: b1 after a restart`)
+      assert.equal(orca.colors().b2, undefined, `${name}: b2 after a restart`)
+      orca.options.listed.push('b3')
+      await again.visit('b3')
+      assert.ok(orca.colors().b3, `${name}: a new workspace of that profile`)
+
+      const before = { ...orca.colors() }
+      orca.options.listed = ['a1', 'a2']
+      await again.visit('a1')
+      await again.visit('a2')
+      assert.deepEqual(orca.colors(), before, `${name}: back in the first profile`)
+      assert.deepEqual(problems(again.worker), [], name)
+      await finish(again.worker)
+    }
+  }
+})
+
+test('D55: with no whole list a colored workspace of another profile paints at once and stays unknown', async () => {
+  const lists: [string, () => Promise<unknown>][] = [
+    ['never comes', () => new Promise(() => undefined)],
+    ['fails', () => Promise.reject(new Error('no list'))],
+    ['is cut', () => Promise.resolve(listOf(['b1', 'b2'], { truncated: true }))]
+  ]
+  for (const [name, list] of lists) {
+    const orca = await otherProfile()
+    orca.options.list = list
+    const { worker, open, idle, visit } = await orca.start()
+    const from = orca.host.calls.length
+    const start = Date.now()
+    await open('b1')
+    assert.ok(Date.now() - start < 500, `${name}: the paint does not wait for the list`)
+    assert.deepEqual(orca.window(from), [MAUVE], name)
+    await worker.request('tint.set', { hex: '#ff6600' })
+    await idle()
+    assert.equal(orca.colors().b1, '#ff6600', name)
+    assert.deepEqual(new Set(orca.known()), new Set(['a1', 'a2']), name)
+    orca.options.list = null
+    await visit('b2')
+    assert.equal(orca.colors().b2, undefined, name)
+    assert.deepEqual(new Set(orca.known()), new Set(['a1', 'a2', 'b1', 'b2']), name)
+    await finish(worker)
+  }
+})
+
+test('D55: after Clear all in one profile, each workspace that had a color stays plain, also after a restart', async () => {
+  // a3 has a color and is archived at the fill; b1 is a workspace of another profile.
+  const orca = orcaWith({
+    storage: { colors: { a1: '#44419a', a3: SKY, b1: MAUVE } },
+    listed: ['a1', 'a2'],
+    active: workspace('a1')
+  })
+  const first = await orca.start()
+  await first.worker.command('tint.clearAll')
+  await first.visit('a2')
+  await first.visit('a1')
+  orca.options.listed = ['a1', 'a2', 'a3']
+  await first.visit('a3')
+  orca.options.listed = ['b1', 'b2']
+  await first.visit('b1')
+  assert.deepEqual(orca.colors(), {})
+  await finish(first.worker)
+  const again = await orca.start()
+  await again.visit('b1')
+  orca.options.listed = ['a1', 'a2', 'a3']
+  await again.visit('a1')
+  await again.visit('a3')
+  assert.deepEqual(orca.colors(), {})
+  await finish(again.worker)
 })

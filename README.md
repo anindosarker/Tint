@@ -11,10 +11,22 @@ The idea comes from the Peacock extension for VS Code.
 ## What it does
 
 - It saves one color for each workspace. The color stays after Orca starts again.
+- A new workspace gets a random color the first time you open it, see [New workspaces](#new-workspaces).
 - When you switch to a workspace, Tint colors the top bar (tab bar), the dividers at the window edge and the card of the active workspace in the sidebar. The tabs on the top bar are dark: the other tabs get the dark shade of the left sidebar, or a slightly lighter one on a dark color, so that they stand out from the bar. The active tab gets a darker shade of the color with white text. The left sidebar, the left top row, the status bar and the gutter around the center pane get a dark shade of the color. The status bar shows the color name (the favorite, preset or library name, else the hex value), for example `● Indigo`. A workspace with no color shows `● Tint`. Click the item to open the right sidebar, and click it again to close it.
 - A workspace with no color shows the plain Tint base theme: Orca dark, or Orca light in light mode.
 - A workspace switch or a color change fades the window from the old color to the new one in a few quick steps (about 300 ms). A switch made during a fade ends on the new workspace's color. The base theme, a light and dark switch and the first color after Orca starts change at once.
 - Tint follows Orca's light or dark mode, see [Light mode](#light-mode).
+
+## New workspaces
+
+The first time you open a new project or worktree, Tint gives it a random color and saves it. It picks the color as `Tint: Random color` does, so it does not look like the color of another workspace.
+
+- The workspaces that Orca lists when Tint first starts, or first starts after an update from 1.4.0 or older, do not change. One with no color stays plain.
+- A workspace you make while Tint is off gets a color when you open it. After an Orca update Tint may read the list again first; then the workspaces in that list do not change.
+- A workspace that was archived or hidden at that time can get a color when you bring it back.
+- To remove a color for good, press `Mod+Alt+0`, run `Tint: Clear workspace color` or press **Clear** in the Tint panel. Tint does not give that workspace a new one by itself.
+- Tint gives no new colors until Orca has given it the whole list of workspaces one time. Orca cannot do that with more than 500 workspaces, or while a WSL host does not run.
+- A workspace on another paired computer gets no color, because Orca does not list it for plugins. Press **Random** to give it one.
 
 ## Favorites
 
@@ -113,8 +125,8 @@ Tint has a light theme too: a white center pane, dark text, Orca's default light
 
 Tint follows the light or dark mode you pick in Orca. How it does that depends on your Orca version:
 
-- **Orca with the `selectMode` option of `appearance.apply` (host API 1.11 and later).** On each color change Tint publishes both its light and its dark theme without touching Orca's mode, so Orca shows the Tint theme of the mode you picked: Light, Dark and System all work by themselves. Only `Tint: Toggle light and dark` changes Orca's mode. When Tint has not learned Orca's mode from the Tint panel, the first `Tint: Toggle light and dark` may select the mode Orca already shows; run it again.
-- **Older Orca (including 1.4.310).** Each theme Tint applies also sets Orca's mode, so Tint applies only the theme of the mode it learned last, once per workspace switch or color change: the other mode never flashes in between. The theme of the other mode is applied only when the mode changes. Tint learns your mode from the Tint panel: open the Tint panel once after Orca starts. The panel then asks Orca to keep it loaded while it is hidden and tells Tint each time you switch Orca between light and dark. Orca may still close a hidden panel after a long time or to make room for another one; open the Tint panel again and it reports your mode again. Or run `Tint: Toggle light and dark` (`Mod+Alt+L`), or press the light and dark button at the end of the panel's action row, to switch Tint's mode at once. With the panel closed, Tint still notices a switch of Orca's mode and follows it at the next workspace switch or color change; until then the window shows the last light or dark colors Tint applied for that mode. A mode switch made within about 1.5 seconds after Tint applied its colors is missed until the panel or the toggle reports it.
+- **An Orca with the `selectMode` option of `appearance.apply`.** No Orca release has it yet ([stablyai/orca#68880](https://github.com/stablyai/orca/pull/68880) is open). On each color change Tint publishes both its light and its dark theme without touching Orca's mode, so Orca shows the Tint theme of the mode you picked: Light, Dark and System all work by themselves. Only `Tint: Toggle light and dark` changes Orca's mode. When Tint has not learned Orca's mode from the Tint panel, the first `Tint: Toggle light and dark` may select the mode Orca already shows; run it again.
+- **Any other Orca (each release until now).** Each theme Tint applies also sets Orca's mode, so Tint applies only the theme of the mode it learned last, once per workspace switch or color change: the other mode never flashes in between. The theme of the other mode is applied only when the mode changes. Tint learns your mode from the Tint panel: open the Tint panel once after Orca starts. The panel then asks Orca to keep it loaded while it is hidden and tells Tint each time you switch Orca between light and dark. Orca may still close a hidden panel after a long time or to make room for another one; open the Tint panel again and it reports your mode again. Or run `Tint: Toggle light and dark` (`Mod+Alt+L`), or press the light and dark button at the end of the panel's action row, to switch Tint's mode at once. With the panel closed, Tint still notices a switch of Orca's mode and follows it at the next workspace switch or color change; until then the window shows the last light or dark colors Tint applied for that mode. A mode switch made within about 1.5 seconds after Tint applied its colors is missed until the panel or the toggle reports it.
 
 Tint keeps the mode in its storage (`dark` on first start), so it stays after Orca starts again.
 
