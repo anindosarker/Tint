@@ -11,10 +11,19 @@ The idea comes from the Peacock extension for VS Code.
 ## What it does
 
 - It saves one color for each workspace. The color stays after Orca starts again.
+- A new workspace gets a random color the first time you open it, see [New workspaces](#new-workspaces).
 - When you switch to a workspace, Tint colors the top bar (tab bar), the dividers at the window edge and the card of the active workspace in the sidebar. The tabs on the top bar are dark: the other tabs get the dark shade of the left sidebar, or a slightly lighter one on a dark color, so that they stand out from the bar. The active tab gets a darker shade of the color with white text. The left sidebar, the left top row, the status bar and the gutter around the center pane get a dark shade of the color. The status bar shows the color name (the favorite, preset or library name, else the hex value), for example `● Indigo`. A workspace with no color shows `● Tint`. Click the item to open the right sidebar, and click it again to close it.
 - A workspace with no color shows the plain Tint base theme: Orca dark, or Orca light in light mode.
 - A workspace switch or a color change fades the window from the old color to the new one in a few quick steps (about 300 ms). A switch made during a fade ends on the new workspace's color. The base theme, a light and dark switch and the first color after Orca starts change at once.
 - Tint follows Orca's light or dark mode, see [Light mode](#light-mode).
+
+## New workspaces
+
+The first time you open a new project or worktree, Tint gives it a random color and saves it. It picks the color as `Tint: Random color` does, so it does not look like the color of another workspace.
+
+- The workspaces you have when you install Tint, or when you update from 1.4.0 or older, do not change. One with no color stays plain.
+- To remove the color, press `Mod+Alt+0`, run `Tint: Clear workspace color` or press **Clear** in the Tint panel. A color you clear stays cleared: Tint does not give that workspace a new one by itself.
+- Tint gives no color when it cannot tell that a workspace is new. A workspace on another paired computer is one of these, because Orca does not list it for plugins. Press **Random** to give it a color.
 
 ## Favorites
 

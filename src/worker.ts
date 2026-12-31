@@ -1,7 +1,8 @@
 // Tint's worker. It keeps one color for each workspace in the storage key `colors` and
 // applies that color to Orca's window on each `workspace.changed` event. The 8 favorite slots
 // are in the storage key `favorites`. A save restarts the worker and drops its memory, so the
-// colors and the favorites live in orca.storage (storage:own).
+// colors and the favorites live in orca.storage (storage:own). A workspace that is not in the key
+// `knownWorkspaces` is new and gets a random color when it is opened (D55).
 import type { OrcaWorkerApi } from 'orca/worker'
 import {
   DEFAULT_FAVORITES,
@@ -46,6 +47,12 @@ const MOVED_KEY = 'deepColors'
 const CALM_KEY = 'calmColors'
 /** True once the calm library colors of Tint 1.1.0 to 1.3.0 moved to the official palette colors (D38). */
 const OFFICIAL_KEY = 'officialColors'
+/**
+ * The ids of the workspaces that Tint never gives a color by itself (D55): the ones that existed at
+ * the first start with this key, and each one that was active since then. Unset until Orca gave a
+ * whole workspace list.
+ */
+const KNOWN_KEY = 'knownWorkspaces'
 /** The light or dark mode Tint believes the user wants (D27); `dark` when unset. */
 const MODE_KEY = 'mode'
 /**
@@ -61,7 +68,7 @@ const SELECT_MODE_MINOR = 11
  */
 const REVISION_SETTLE_MS = 1500
 /**
- * How long a random pick waits for Orca's workspace list (D44). Commands and panel requests run one
+ * How long Tint waits for Orca's workspace list (D44, D55). Commands and panel requests run one
  * at a time, so a list that never comes would stop every later one.
  */
 const LIST_TIMEOUT_MS = 1000
@@ -187,14 +194,37 @@ async function readColors(orca: OrcaWorkerApi): Promise<Colors> {
 }
 
 /**
- * The ids of the workspaces Orca lists, or null when it gives no list, only a part of it, or none
- * within `LIST_TIMEOUT_MS`.
+ * The known workspaces (D55), or null when the key is not filled yet. A value that is not a list of
+ * ids counts as not filled, so a broken value never makes every workspace look new.
  */
-async function listedWorkspaces(orca: OrcaWorkerApi): Promise<ReadonlySet<string> | null> {
-  const list = async (): Promise<ReadonlySet<string> | null> => {
+async function readKnown(orca: OrcaWorkerApi): Promise<ReadonlySet<string> | null> {
+  const value: unknown = await orca.storage.get(KNOWN_KEY)
+  return Array.isArray(value) && value.every((id): id is string => typeof id === 'string') ? new Set(value) : null
+}
+
+/** Adds `ids` to the known workspaces; a key that is not filled yet stays unset. */
+async function markKnown(orca: OrcaWorkerApi, ids: readonly string[]): Promise<void> {
+  const known = await readKnown(orca)
+  if (known !== null && ids.some((id) => !known.has(id))) {
+    await orca.storage.set(KNOWN_KEY, [...new Set([...known, ...ids])])
+  }
+}
+
+/** The ids of an answer of `workspace.list`; `whole` is false when Orca says that it left some out. */
+type Listed = { readonly ids: ReadonlySet<string>; readonly whole: boolean }
+
+/** The workspaces Orca lists, or null when it gives no list within `LIST_TIMEOUT_MS`. */
+async function listedWorkspaces(orca: OrcaWorkerApi): Promise<Listed | null> {
+  const list = async (): Promise<Listed | null> => {
     try {
-      const { workspaces, truncated } = await orca.host.call('workspace.list')
-      return truncated ? null : new Set(workspaces.map(({ id }) => id))
+      const answer = await orca.host.call('workspace.list')
+      // Since host API 1.11: the WSL hosts that are not running or did not answer. Their workspaces
+      // are missing, and `truncated` does not say so.
+      const { skippedHosts } = answer as { skippedHosts?: readonly unknown[] }
+      return {
+        ids: new Set(answer.workspaces.map(({ id }) => id)),
+        whole: !answer.truncated && !skippedHosts?.length
+      }
     } catch {
       // An older Orca, or a host that does not answer; also a failure after the time limit.
       return null
@@ -214,15 +244,15 @@ async function listedWorkspaces(orca: OrcaWorkerApi): Promise<ReadonlySet<string
 /**
  * The colors of the other workspaces, for a random pick (D44): `colors` without `activeId` and
  * without the workspaces that Orca does not list any more. When Orca gives no whole list in time,
- * every other saved color counts.
+ * every other saved color counts. `read`: the list, when the caller has it already.
  */
-async function usedColors(orca: OrcaWorkerApi, colors: Colors, activeId: string): Promise<string[]> {
+async function usedColors(orca: OrcaWorkerApi, colors: Colors, activeId: string, read?: Listed): Promise<string[]> {
   const others = Object.entries(colors).filter(([id]) => id !== activeId)
   if (others.length === 0) {
     return []
   }
-  const listed = await listedWorkspaces(orca)
-  return others.filter(([id]) => listed?.has(id) ?? true).map(([, hex]) => hex)
+  const listed = read ?? (await listedWorkspaces(orca))
+  return others.filter(([id]) => !listed?.whole || listed.ids.has(id)).map(([, hex]) => hex)
 }
 
 /**
@@ -354,10 +384,17 @@ class Painter {
   /** The applies Orca took in the running paint and their read plus apply time, for the paint log. */
   private timing = { applies: 0, ms: 0 }
 
-  /** `steps`: the themes of a fade, `FADE_STEPS` outside tests; 1 turns the fade off. */
+  /** True when a paint that selects the mode was held for a new workspace (D55): the next paint selects it. */
+  private owedSelect = false
+
+  /**
+   * `steps`: the themes of a fade, `FADE_STEPS` outside tests; 1 turns the fade off. `isNew`:
+   * whether a workspace waits for its first color (D55).
+   */
   constructor(
     private readonly orca: OrcaWorkerApi,
-    private readonly steps: number
+    private readonly steps: number,
+    private readonly isNew: (workspaceId: string) => Promise<boolean>
   ) {
     this.apiUnknown = apiOf(orca) === null
     this.selectMode = selectModeOf(orca)
@@ -394,7 +431,15 @@ class Painter {
     this.kept = null
   }
 
-  private async paintNow(workspaceId: string | null, select: boolean): Promise<void> {
+  private async paintNow(workspaceId: string | null, selectNow: boolean): Promise<void> {
+    // D55: the window keeps its colors until the new workspace has its own, so the plain theme never
+    // shows first. The worker paints again when that is settled.
+    if (workspaceId && (await this.isNew(workspaceId))) {
+      this.owedSelect ||= selectNow
+      return
+    }
+    const select = selectNow || this.owedSelect
+    this.owedSelect = false
     let color: string | null = null
     let origin: string | null = null
     let favorites: readonly FavoriteSlot[] = DEFAULT_FAVORITES
@@ -740,6 +785,9 @@ function slotOf(input: unknown): number {
 /**
  * Saves `hex` for `workspaceId` (null removes it) into `colors`, read now when not given, with
  * `origin` (D31): the library color a Lighten or Darken came from; any other change has none.
+ *
+ * The workspace is known from then on (D55): after its color is saved, and before its color is
+ * removed. So a stop between the two writes leaves a color that is there and never a second pick.
  */
 async function writeColor(
   orca: OrcaWorkerApi,
@@ -752,9 +800,18 @@ async function writeColor(
   if (hex) {
     colors[workspaceId] = hex
   } else {
+    await markKnown(orca, [workspaceId])
     delete colors[workspaceId]
   }
   await orca.storage.set(COLORS_KEY, colors)
+  if (hex) {
+    try {
+      await markKnown(orca, [workspaceId])
+    } catch (error) {
+      // The color is saved, so the workspace is not new; the next switch to it marks it.
+      orca.log(`Tint: could not save the known workspaces: ${errorText(error)}`)
+    }
+  }
   const origins = await readOrigins(orca)
   if (hex && origin) {
     origins[workspaceId] = { hex, origin }
@@ -784,7 +841,26 @@ export default function activate(orca: OrcaWorkerApi): void {
 
 /** Starts the worker with `fadeSteps` themes per fade (D36); tests pass 1 to turn the fade off. */
 export function start(orca: OrcaWorkerApi, fadeSteps: number): void {
-  const painter = new Painter(orca, fadeSteps)
+  /**
+   * The new workspaces that could get no color at their last opening (D55), because a write failed or
+   * Orca gave no list: they show the plain theme until the next `workspace.changed` tries again.
+   */
+  const plain = new Set<string>()
+
+  /** Whether `workspaceId` waits for its first color (D55): Tint does not know it and it has no color. */
+  const isNew = async (workspaceId: string): Promise<boolean> => {
+    if (plain.has(workspaceId)) {
+      return false
+    }
+    try {
+      const known = await readKnown(orca)
+      return known !== null && !known.has(workspaceId) && (await readColors(orca))[workspaceId] === undefined
+    } catch {
+      return false
+    }
+  }
+
+  const painter = new Painter(orca, fadeSteps, isNew)
 
   /** The text of the state posted last, so a repeated event posts nothing. */
   let lastPosted: string | null = null
@@ -806,14 +882,26 @@ export function start(orca: OrcaWorkerApi, fadeSteps: number): void {
   /** The active workspace of the newest `workspace.changed` event, and how many events came. */
   let newest: Active | null = null
   let switches = 0
+  /** Each workspace that was active since the worker started, with the number of its newest event. */
+  const opened = new Map<string, number>()
 
-  orca.events.on('workspace.changed', async ({ context }) => {
-    const workspaceId = context?.workspaceId ?? null
-    newest = context && workspaceId ? { id: workspaceId, name: context.displayName } : null
-    switches += 1
-    await painter.paint(workspaceId)
-    post(await stateOf(orca, workspaceId, context?.displayName ?? null), false)
-  })
+  /**
+   * Posts the state of the workspace that is active now, read again when the user switches meanwhile.
+   * Not for a workspace that waits for its first color (D55): `meet` posts it with the color.
+   */
+  const postActive = async (): Promise<void> => {
+    for (;;) {
+      const shown = newest
+      if (shown && (await isNew(shown.id))) {
+        return
+      }
+      const state = await stateOf(orca, shown?.id ?? null, shown?.name ?? null)
+      if (shown?.id === newest?.id) {
+        post(state, false)
+        return
+      }
+    }
+  }
 
   // Commands and panel requests run one at a time, so two quick changes never overwrite each
   // other's `colors` or `favorites`.
@@ -823,6 +911,75 @@ export function start(orca: OrcaWorkerApi, fadeSteps: number): void {
     const run = queue.then(work)
     queue = run.catch(() => undefined)
     return run
+  }
+
+  /**
+   * Fills the known workspaces (D55) with every workspace there is now: the ones Orca lists, the ones
+   * with a saved color and the ones that were active until now. Without a whole list the key stays
+   * unset, so no workspace gets a color until a later start or switch fills it.
+   */
+  const fillKnown = async (): Promise<void> => {
+    const listed = await listedWorkspaces(orca)
+    if (!listed?.whole) {
+      return
+    }
+    const active = (await orca.host.call('workspace.readContext'))?.workspaceId
+    const colored = Object.keys(await readColors(orca))
+    const ids = new Set([...listed.ids, ...colored, ...opened.keys(), ...(active ? [active] : [])])
+    await orca.storage.set(KNOWN_KEY, [...ids])
+  }
+
+  /**
+   * Gives the new workspace `workspaceId` its random color (D55), or only marks it as known: when it
+   * has a color, or when a whole list does not have it. Orca never lists the workspaces of another
+   * paired computer, so Tint cannot tell whether such a workspace is new, and gives none. False when
+   * Orca gave no list that tells; the workspace then stays unknown.
+   */
+  const greet = async (workspaceId: string): Promise<boolean> => {
+    const colors = await readColors(orca)
+    if (colors[workspaceId] === undefined) {
+      const listed = await listedWorkspaces(orca)
+      if (listed?.ids.has(workspaceId)) {
+        const used = await usedColors(orca, colors, workspaceId, listed)
+        await writeColor(orca, workspaceId, randomColor(null, Math.random, used), colors)
+        return true
+      }
+      if (!listed?.whole) {
+        return false
+      }
+    }
+    await markKnown(orca, [workspaceId])
+    return true
+  }
+
+  /**
+   * The work of `workspace.changed` number `event` in the queue (D55): fills the known workspaces when
+   * they are not filled, else gives a new workspace its color, also when the user has left it since.
+   * Then the window and the panels show the workspace that is active now.
+   */
+  const meet = async (workspaceId: string | null, event: number): Promise<void> => {
+    const known = await readKnown(orca)
+    if (known === null) {
+      if (event === switches) {
+        await fillKnown()
+      }
+      return
+    }
+    // A newer event of the same workspace does the work, so a list that never comes is waited for once.
+    if (!workspaceId || known.has(workspaceId) || opened.get(workspaceId) !== event) {
+      return
+    }
+    let settled = false
+    try {
+      settled = await greet(workspaceId)
+    } catch (error) {
+      orca.log(`Tint: could not give the new workspace a color: ${errorText(error)}`)
+    }
+    if (!settled) {
+      plain.add(workspaceId)
+    }
+    await painter.refresh(workspaceId)
+    await postActive()
   }
 
   // On first start the favorites are the 8 presets. A library `light` color saved before D15
@@ -851,6 +1008,32 @@ export function start(orca: OrcaWorkerApi, fadeSteps: number): void {
     } catch (error) {
       orca.log(`Tint: could not save the first favorites: ${errorText(error)}`)
     }
+    try {
+      // With an event already here, its own turn in the queue fills the key.
+      if (switches === 0 && (await readKnown(orca)) === null) {
+        await fillKnown()
+      }
+    } catch (error) {
+      orca.log(`Tint: could not save the known workspaces: ${errorText(error)}`)
+    }
+  })
+
+  orca.events.on('workspace.changed', async ({ context }) => {
+    const workspaceId = context?.workspaceId ?? null
+    newest = context && workspaceId ? { id: workspaceId, name: context.displayName } : null
+    switches += 1
+    if (workspaceId) {
+      opened.set(workspaceId, switches)
+      plain.delete(workspaceId)
+    }
+    // In the queue before any later command, so a command on a new workspace changes the color it got
+    // (D55). The paint does not wait for it.
+    const event = switches
+    serial(() => meet(workspaceId, event)).catch((error: unknown) => {
+      orca.log(`Tint: could not save the known workspaces: ${errorText(error)}`)
+    })
+    await painter.paint(workspaceId)
+    await postActive()
   })
 
   /**
@@ -971,7 +1154,9 @@ export function start(orca: OrcaWorkerApi, fadeSteps: number): void {
     return done(`Tint: ${active.name} has no color now.`)
   }
 
-  const clearAll = async (): Promise<Result> => {
+  const clearAll = async (active: Active | null): Promise<Result> => {
+    // Known first, so a cleared workspace never looks new (D55).
+    await markKnown(orca, [...Object.keys(await readColors(orca)), ...(active ? [active.id] : [])])
     await orca.storage.set(COLORS_KEY, {})
     await orca.storage.set(ORIGINS_KEY, {})
     return done('Tint: every workspace has no color now.')
